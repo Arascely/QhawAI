@@ -8,7 +8,7 @@
 |---|---|---|
 | 0 | Especificaciones (`specs/`) | ✅ |
 | 1 | Monorepo, docker-compose, `.env.example` | ✅ |
-| 2 | Migraciones Alembic + seed | ⏳ |
+| 2 | Migraciones Alembic + seed | ✅ |
 | 3 | Auth + RBAC | ⏳ |
 | 4 | Predicciones, ajuste El Niño, mapa (GeoJSON + IDW) con caché | ⏳ |
 | 5 | ml-service con modelo de ejemplo y verificación SHA-256 | ⏳ |
@@ -18,5 +18,22 @@
 
 ## Siguiente paso exacto
 
-Bloque 2: escribir `backend/src/qhawai/adaptadores/salida/sql/tablas.py` con todas las tablas,
-la migración inicial en `db/migraciones/versions/` y el comando `qhawai seed`.
+Bloque 3: Auth + RBAC — casos de uso de `aplicacion/casos_uso/auth.py`, repositorios SQL y en
+memoria, app FastAPI con `/auth/*` y `/cuenta`, dependencia `requiere_scopes` y pruebas.
+
+## Hecho (detalle)
+
+- **Bloque 1:** monorepo, `docker-compose.yml` (postgis, redis, migrador, backend, worker,
+  ml-estandar, ml-mejor; varnish y cloudflared por perfil), Dockerfiles multi-stage sin root,
+  lockfiles con hashes, `.env.example`.
+- **Paquete compartido** `shared/qhawai_features` (52 pruebas, 99 %): agregación por días válidos,
+  `CalculadorSPI` (gamma MLE), features canónicas, pipeline para el notebook.
+- **Bloque 2:** 28 tablas en `tablas.py`, migración `0001`, seed idempotente (`qhawai seed`):
+  planes, geografía provisional (Voronoi), grilla, 12 estaciones provisionales, owner desde
+  `ADMIN_EMAIL`/`ADMIN_PASSWORD` (`qhawai crear-owner`). Cargador oficial `db/geo/cargar_limites.sh`.
+
+## Pendiente / limitaciones conocidas
+
+- **Pruebas de integración (PostgreSQL/PostGIS/Redis) no ejecutadas en esta máquina**: no hay
+  Docker y no se permitió levantar un PostgreSQL local. Se omiten (`skip`) localmente y corren en CI.
+- Supuestos S-3, S-7…S-11 pendientes de datos reales (ver `specs/04-decisiones.md`).

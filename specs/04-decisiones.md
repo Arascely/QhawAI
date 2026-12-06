@@ -120,6 +120,30 @@ certificados en el origen. Alternativa: Origin CA + Caddy + firewall abierto sol
 `NotificacionPort` con un adaptador de consola (log enmascarado) y otro en memoria para las pruebas.
 El email de verificación, los avisos de vencimiento y las alertas SMS/WhatsApp pasan por el mismo puerto.
 
+## ADR-21 Migración base generada desde el metadata — Aceptada
+- **Contexto:** el esquema tiene 28 tablas definidas una sola vez en `tablas.py`.
+- **Decisión:** la migración `0001` ejecuta `metadata.create_all()` (más las extensiones
+  `postgis`, `citext`, `pgcrypto`). Todo cambio posterior es una migración **incremental**
+  (`alembic revision --autogenerate`); la `0001` no se edita nunca más.
+- **Consecuencia:** una sola fuente de verdad del esquema. Las pruebas de integración aplican
+  `alembic upgrade head` sobre PostGIS real (testcontainers).
+
+## ADR-22 Ingeniería de features en un paquete compartido — Aceptada
+`shared/qhawai_features` contiene la agregación diaria→mensual, el SPI (`CalculadorSPI`) y el
+catálogo de features. Lo instalan el backend y el notebook de entrenamiento, así ambos calculan
+exactamente lo mismo. Es lógica de dominio pura (numpy/scipy); el backend la usa a través de la
+interfaz `CalculadorSPI`.
+
+## ADR-23 Geografía provisional para desarrollo — Aceptada
+Hasta cargar los límites del INEI, `qhawai seed` genera 11 provincias por Voronoi de las capitales
+sobre un contorno aproximado del departamento (un distrito capital por provincia) y la marca
+`provisional = true`. `db/geo/cargar_limites.sh` la reemplaza por la oficial, verificando su SHA-256.
+
+## ADR-24 Puertos publicados solo en 127.0.0.1 — Aceptada
+En lugar de un perfil `dev` con puertos, `docker-compose.yml` publica `backend` (8000) y
+`postgres` (5432) únicamente en `127.0.0.1`. Así el mismo archivo sirve en local y en el servidor
+detrás de Cloudflare Tunnel sin exponer servicios a la red. ml-service y Redis no publican puertos.
+
 ---
 
 ## Supuestos y preguntas abiertas
@@ -128,15 +152,15 @@ El email de verificación, los avisos de vencimiento y las alertas SMS/WhatsApp 
 |---|---|---|
 | S-1 | Features del modelo | ✅ Confirmado (03 §5). |
 | S-2 | Datos de entrada | ✅ Precipitación diaria cruda. |
-| S-3 | Formato CSV SENAMHI | ⏳ Provisional (03 §4) hasta recibir filas reales. |
+| S-3 | Formato CSV SENAMHI | ⏳ Provisional (03 §4) detrás del adaptador `LectorCSVSenamhi`; se ajusta al recibir filas reales. |
 | S-4 | Predicciones precalculadas | ✅ Confirmado. |
 | S-5 | Umbrales | ✅ Umbral desde el JSON del modelo; corte de alerta 0,7 configurable. |
 | S-6 | Periodo de calibración SPI | ✅ 1993–2014, parámetros persistidos. |
-| S-7 | Método exacto de SPI del notebook: ¿`scipy.stats.gamma.fit` (MLE) o aproximación de Thom, o librería `climate-indices` / `spei`? ¿`q` calculado sobre la ventana o sobre el mes? | ⏳ Supuesto: MLE con `scipy`, `q` por mes calendario. **Debe coincidir** con el entrenamiento. |
-| S-8 | `mes_sin` / `mes_cos`: ¿mes de t (último observado) o de t+1 (objetivo)? ¿`2π·mes/12`? | ⏳ Supuesto: mes de t, `2π·mes/12`. |
-| S-9 | Regla de completitud mensual: ¿qué fracción mínima de días válidos usaste? ¿Suma simple de días válidos o escalada a mes completo? | ⏳ Supuesto: ≥ 90 % y suma simple. |
-| S-10 | Lista de las 12 estaciones: código SENAMHI, nombre, provincia, distrito, lat, lon, altitud. | ⏳ Pendiente. |
-| S-11 | Versión de scikit-learn con la que se entrenó. | ⏳ Pendiente (se fija igual en el ml-service). |
+| S-7 | Método exacto de SPI del notebook | ⏳ **Implementado por defecto:** `CalculadorSPIGammaMLE` (`scipy.stats.gamma.fit`, MLE, `floc=0`) + probabilidad de ceros, calibrado solo con 1993–2014, detrás de la interfaz `CalculadorSPI` (`shared/qhawai_features/spi.py`). Test de referencia del notebook en `skip` hasta recibir valores. |
+| S-8 | `mes_sin` / `mes_cos`: mes de t o de t+1 | ⏳ **Configurable** en el JSON del modelo (`"mes_ciclico"`: `"t"` o `"t+1"`); fórmula `2π·mes/12`; por defecto `t`. |
+| S-9 | Regla de completitud mensual | ⏳ **Configurable** (`MIN_FRACCION_DIAS_VALIDOS`, `MODO_AGREGACION`); por defecto ≥ 90 % de días válidos y **escalar** al mes completo. |
+| S-10 | Lista oficial de las 12 estaciones | ⏳ Seed **provisional** en `db/seed/estaciones.csv` (códigos `PROV-xxx`, coordenadas aproximadas), fácil de reemplazar. |
+| S-11 | Versión de scikit-learn del entrenamiento | ⏳ Fijada en `SKLEARN_VERSION=1.9.1` (última 1.x estable) y en `ml-service/pyproject.toml`; el ml-service rechaza (422 `sklearn-incompatible`) un modelo cuyo JSON declare otra versión. |
 | D-1 | ¿Qué modelo va en la ranura `estandar` (árbol o MLP) y cuál en `mejor` (regresión logística)? ¿Se aprueba un contenedor por ranura (ADR-14)? | ⏳ Supuesto: árbol en `estandar`, LR en `mejor`, dos contenedores. |
 | D-2 | ¿Basta con que el visitante vea **provincias + grilla** con el modelo estándar (y probabilidades numéricas por estación)? | ⏳ Supuesto: sí. |
 | D-3 | ¿Básico y Pro incluyen el historial completo **de sus zonas**? | ⏳ Supuesto: sí. |

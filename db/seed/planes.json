@@ -1,0 +1,17 @@
+[
+  {"codigo": "gratis", "nombre": "Gratis", "precio_centimos": 0,
+   "roles_permitidos": ["agricultor", "empresa"], "max_zonas": 0, "capacidades": [],
+   "limite_rpm": 60, "limite_diario_api": null},
+  {"codigo": "agri_basico", "nombre": "Agricultor Básico", "precio_centimos": 500,
+   "roles_permitidos": ["agricultor"], "max_zonas": 1,
+   "capacidades": ["zonas_propias", "historico_completo", "alertas_sms", "alertas_whatsapp"],
+   "limite_rpm": 120, "limite_diario_api": null},
+  {"codigo": "agri_pro", "nombre": "Agricultor Pro", "precio_centimos": 1500,
+   "roles_permitidos": ["agricultor"], "max_zonas": 1,
+   "capacidades": ["zonas_propias", "historico_completo", "alertas_sms", "alertas_whatsapp", "modelo_mejor"],
+   "limite_rpm": 120, "limite_diario_api": null},
+  {"codigo": "empresa", "nombre": "Empresa", "precio_centimos": 15000,
+   "roles_permitidos": ["empresa"], "max_zonas": null,
+   "capacidades": ["zonas_todas", "historico_completo", "modelo_mejor", "api_acceso", "reportes_pdf"],
+   "limite_rpm": 600, "limite_diario_api": 50000}
+]
