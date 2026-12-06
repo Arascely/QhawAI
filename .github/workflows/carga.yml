@@ -1,0 +1,35 @@
+# Prueba de carga bajo demanda: levanta el stack con docker compose, carga datos de demo y
+# ejecuta k6 contra /predicciones y /mapa (RNF-01…RNF-03).
+name: carga
+
+on:
+  workflow_dispatch:
+    inputs:
+      escenario:
+        description: "humo | carga | estres"
+        default: humo
+
+permissions:
+  contents: read
+
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: .env con secretos aleatorios de CI
+        run: |
+          cp .env.example .env
+          for v in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRETO ML_TOKEN_INTERNO FAKE_PAGO_SECRETO ADMIN_PASSWORD; do
+            sed -i "s|^$v=.*|$v=$(openssl rand -hex 24)|" .env
+          done
+      - name: Levantar el stack y datos de demo
+        run: |
+          docker compose up -d --build --wait backend ml-estandar ml-mejor
+          docker compose run --rm backend qhawai demo
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1
+      - run: k6 run -e BASE_URL=http://localhost:8000 -e ESCENARIO=${{ inputs.escenario }} tests-load/predicciones.js
+      - run: k6 run -e BASE_URL=http://localhost:8000 -e ESCENARIO=${{ inputs.escenario }} tests-load/mapa.js
+      - if: always()
+        run: docker compose logs --tail=200 backend
