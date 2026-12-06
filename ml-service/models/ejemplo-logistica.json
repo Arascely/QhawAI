@@ -1,0 +1,63 @@
+{
+  "version": "ejemplo-logistica",
+  "algoritmo": "LogisticRegression",
+  "sklearn_version": "1.9.1",
+  "umbral": 0.74,
+  "mes_ciclico": "t",
+  "features": [
+    {
+      "columna": "pp_t",
+      "canonico": "precip_t"
+    },
+    {
+      "columna": "pp_lag1",
+      "canonico": "precip_t1"
+    },
+    {
+      "columna": "pp_lag2",
+      "canonico": "precip_t2"
+    },
+    {
+      "columna": "pp_lag3",
+      "canonico": "precip_t3"
+    },
+    {
+      "columna": "spi3",
+      "canonico": "spi3_t"
+    },
+    {
+      "columna": "spi6",
+      "canonico": "spi6_t"
+    },
+    {
+      "columna": "mes_sin",
+      "canonico": "mes_sin"
+    },
+    {
+      "columna": "mes_cos",
+      "canonico": "mes_cos"
+    },
+    {
+      "columna": "altitud",
+      "canonico": "altitud_m"
+    },
+    {
+      "columna": "lat",
+      "canonico": "latitud"
+    },
+    {
+      "columna": "lon",
+      "canonico": "longitud"
+    }
+  ],
+  "metricas": {
+    "f1": 0.579,
+    "roc_auc": 0.877
+  },
+  "entrenado_en": "2026-12-06",
+  "periodo_entrenamiento": [
+    "1993-01",
+    "2014-12"
+  ],
+  "nota": "EJEMPLO con datos sintéticos; no usar para decisiones reales."
+}

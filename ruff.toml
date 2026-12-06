@@ -12,8 +12,9 @@ ignore = [
 ]
 
 [lint.per-file-ignores]
-"**/tests/**" = ["S101", "S105", "S106", "S311", "N802"]
+"**/tests/**" = ["S101", "S105", "S106", "S311", "N802", "N806"]
 "scripts/**" = ["S603", "S607"]
+"ml-service/scripts/**" = ["N802", "N806", "S311"]
 
 [lint.flake8-bugbear]
 # Patrón idiomático de FastAPI: las dependencias se declaran como valores por defecto.
