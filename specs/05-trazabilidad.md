@@ -14,6 +14,7 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 | 5 · ml-service + modelos | RF-17…RF-24, RF-80…RF-84, SEG-01…SEG-03, SEG-10, RNF-12 | `ml-service/tests/test_integridad.py`, `test_api.py`, `test_modelos_sklearn.py`, `backend/tests/unit/test_modelos.py`, `api/test_admin_modelos.py`, `integracion/test_contrato_ml.py` |
 | 6 · Suscripciones + pagos | RF-40…RF-57, RF-38 (cuota diaria), RNF-20, RNF-23, SEG-30…SEG-35 | `unit/test_suscripcion_dominio.py`, `test_suscripciones.py`, `test_firma_webhook.py`, `test_mercadopago.py`, `api/test_negocio.py`, `integracion/test_negocio_sql.py` |
 | 7 · CI + carga | RNF-01…RNF-04, RNF-06, SEG-22…SEG-28 | `.github/workflows/ci.yml`, `codeql.yml`, `carga.yml`, `scripts/verificar_fijado.py`, `tests-load/*.js` |
+| 8 · Frontend | RF-39 (vista pública), RF-71…RF-74 (visualización), CU-23, CU-24 | `frontend/e2e/mapa.spec.ts` (Playwright) |
 | Paquete compartido | RF-10, RF-11, RF-12, RNF-13 (pendiente datos) | `shared/qhawai_features/tests/*` |
 
 ## Núcleo

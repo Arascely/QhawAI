@@ -160,6 +160,16 @@ que el backend construya las features igual que en el entrenamiento (S-8) sin ot
 simulado vive en memoria del proceso (FakePago es solo para dev/test con un worker de uvicorn).
 `POST /webhooks/fake` sigue disponible para probar el flujo HTTP completo.
 
+## ADR-28 Frontend con la API en el mismo origen durante el desarrollo — Aceptada
+Vite reenvía por proxy las rutas de la API (`/auth`, `/mapa`, `/planes`…) para que la cookie de
+refresh (`HttpOnly; SameSite=Strict; Path=/auth`) funcione sin CORS. Por eso las páginas del
+frontend usan rutas que no chocan con la API (`/suscribirse`, `/panel`). En producción se usa
+`VITE_API_URL=https://api.<dominio>` (mismo sitio, subdominio distinto).
+
+## ADR-29 El rate limit usa el plan del token y un catálogo en caché — Aceptada
+El límite por usuario se obtiene del claim `plan` del JWT y del catálogo de planes (leído una vez
+por proceso), no de una consulta por solicitud. Las API keys tienen además una cuota diaria.
+
 ---
 
 ## Supuestos y preguntas abiertas

@@ -104,6 +104,9 @@ services:
     restart: "no"
 
   backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     image: qhawai/backend:local
     environment: *backend-env
     ports:
@@ -118,6 +121,9 @@ services:
     restart: unless-stopped
 
   worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     image: qhawai/backend:local
     environment: *backend-env
     command: ["qhawai", "worker"]
@@ -148,6 +154,8 @@ services:
     restart: unless-stopped
 
   ml-mejor:
+    build:
+      context: ./ml-service
     image: qhawai/ml-service:local
     environment:
       <<: *ml-env
@@ -156,8 +164,6 @@ services:
       MODELO_METADATOS_SHA256: ${MODELO_MEJOR_METADATOS_SHA256}
     volumes:
       - ./ml-service/models:/modelos:ro
-    depends_on:
-      - ml-estandar   # solo para que la imagen se construya una vez
     read_only: true
     tmpfs: ["/tmp"]
     restart: unless-stopped
