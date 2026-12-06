@@ -12,18 +12,15 @@
 | 3 | Auth + RBAC | ✅ |
 | 4 | Predicciones, ajuste El Niño, mapa (GeoJSON + IDW) con caché | ✅ |
 | 5 | ml-service con modelo de ejemplo y verificación SHA-256 | ✅ |
-| 6 | Suscripciones + FakePago | ⏳ |
+| 6 | Suscripciones + FakePago | ✅ |
 | 7 | GitHub Actions + k6 | ⏳ |
 | 8 | Frontend esqueleto + Playwright | ⏳ |
 
 ## Siguiente paso exacto
 
-Bloque 6: suscripciones + FakePago. Dominio `dominio/suscripcion.py` (máquina de estados) y
-`dominio/pago.py`; casos de uso en `aplicacion/casos_uso/suscripciones.py` (crear, renovar,
-cambiar zonas, cancelar, revisar vencimientos, notificar alertas, métricas de negocio) y
-`pagos.py` (PagoPort, FakePago firmado HMAC, MercadoPagoSandbox con interfaz lista, webhook
-idempotente); repos SQL/memoria; rutas `/planes`, `/suscripciones`, `/webhooks/*`, `/dev/pagos`;
-worker APScheduler.
+Bloque 7: `.github/workflows/ci.yml` (jobs `lint`, `test-shared`, `test-backend` con servicios
+PostGIS/Redis vía testcontainers, `test-ml`, `build` de imágenes), `codeql.yml`,
+`dependabot.yml`, `scripts/verificar_fijado.py`, y `tests-load/predicciones.js` (k6 carga y estrés).
 
 ## Hecho (detalle)
 
@@ -49,6 +46,12 @@ worker APScheduler.
   la versión de scikit-learn, carga atómica, 2 modelos de ejemplo (árbol, logística) y en el
   backend registro/activación por ranura, estado de sincronización y métricas. Contrato
   backend ↔ ml-service probado con los modelos reales de ejemplo.
+
+- **Bloque 6:** suscripciones (máquina de estados, una pendiente/activa por usuario, cambio de
+  zonas, renovación, cambio de plan sin prorrateo), FakePago con webhook HMAC-SHA256 idempotente
+  (FOR UPDATE), MercadoPagoSandbox con interfaz lista, job de vencimientos con advisory lock,
+  alertas simuladas por zona, métricas de negocio, rate limit por plan y cuota diaria por API key.
+  206 pruebas en verde; cobertura del backend 78 % (sin contar las de integración).
 
 ## Pendiente / limitaciones conocidas
 

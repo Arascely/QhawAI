@@ -154,6 +154,12 @@ solo si algún mes tocado es ≤ `CALIBRACION_HASTA` (o si no hay parámetros gu
 `modelo_version.features` guarda `{"columnas": [{columna, canonico}…], "mes_ciclico": "t"}` para
 que el backend construya las features igual que en el entrenamiento (S-8) sin otra columna.
 
+## ADR-27 El webhook simulado de FakePago se procesa en el mismo proceso — Aceptada
+`POST /dev/pagos/{id}/{resultado}` genera el webhook firmado y lo pasa por el **mismo** caso de uso
+`procesar_webhook` (verificación HMAC incluida) sin hacer una llamada HTTP a sí mismo. El estado
+simulado vive en memoria del proceso (FakePago es solo para dev/test con un worker de uvicorn).
+`POST /webhooks/fake` sigue disponible para probar el flujo HTTP completo.
+
 ---
 
 ## Supuestos y preguntas abiertas
