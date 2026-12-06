@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - run: pip install "ruff==0.15.*" pyyaml
+      - run: pip install "ruff==0.17.*" pyyaml
       - name: ruff check
         run: ruff check .
       - name: ruff format

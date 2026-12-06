@@ -13,14 +13,14 @@
 | 4 | Predicciones, ajuste El Niño, mapa (GeoJSON + IDW) con caché | ✅ |
 | 5 | ml-service con modelo de ejemplo y verificación SHA-256 | ✅ |
 | 6 | Suscripciones + FakePago | ✅ |
-| 7 | GitHub Actions + k6 | ⏳ |
+| 7 | GitHub Actions + k6 | ✅ |
 | 8 | Frontend esqueleto + Playwright | ⏳ |
 
 ## Siguiente paso exacto
 
-Bloque 7: `.github/workflows/ci.yml` (jobs `lint`, `test-shared`, `test-backend` con servicios
-PostGIS/Redis vía testcontainers, `test-ml`, `build` de imágenes), `codeql.yml`,
-`dependabot.yml`, `scripts/verificar_fijado.py`, y `tests-load/predicciones.js` (k6 carga y estrés).
+Bloque 8: `frontend/` con Vite + React + TypeScript + Leaflet: login/registro, mapa de Ayacucho
+(heatmap ↔ coroplético, leyendas de riesgo y confianza), página de planes, panel owner básico,
+y una prueba E2E con Playwright (abrir el mapa y ver colores).
 
 ## Hecho (detalle)
 
@@ -52,6 +52,11 @@ PostGIS/Redis vía testcontainers, `test-ml`, `build` de imágenes), `codeql.yml
   (FOR UPDATE), MercadoPagoSandbox con interfaz lista, job de vencimientos con advisory lock,
   alertas simuladas por zona, métricas de negocio, rate limit por plan y cuota diaria por API key.
   206 pruebas en verde; cobertura del backend 78 % (sin contar las de integración).
+
+- **Bloque 7:** `ci.yml` (ruff, verificación de fijado, pruebas con cobertura ≥ 70 % en los tres
+  paquetes, integración con testcontainers, pip-audit, gitleaks, build + trivy), `codeql.yml`,
+  `dependabot.yml`, `carga.yml` (compose + k6) y scripts k6 de carga/estrés.
+  **La CI no se ha ejecutado todavía**: el repo no tiene remoto en GitHub.
 
 ## Pendiente / limitaciones conocidas
 
