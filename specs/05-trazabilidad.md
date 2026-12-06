@@ -11,6 +11,7 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 | 2 · Esquema + seed | RF-70 (provisional), RNF-23 (esquema), SEG-39 | `backend/tests/unit/test_esquema.py`, `test_geografia.py`, `integracion/test_migraciones_seed.py` |
 | 3 · Auth + RBAC | RF-30…RF-38, SEG-05…SEG-08, SEG-13, SEG-15…SEG-18, RNF-20 (base) | `unit/test_permisos.py`, `test_auth.py`, `test_seguridad.py`, `test_limitador.py`, `api/test_auth_api.py`, `api/test_matriz_permisos.py`, `integracion/test_repos_usuarios.py` |
 | 4 · Predicciones, ENSO, mapa | RF-01…RF-06, RF-02b, RF-08…RF-16, RF-60…RF-65, RF-70…RF-77, RF-79, RF-80, RF-81, RNF-07, RNF-08 | `unit/test_riesgo.py`, `test_mapa.py`, `test_lector_csv.py`, `test_pipeline.py`, `api/test_publicas.py`, `integracion/test_pipeline_sql.py` |
+| 5 · ml-service + modelos | RF-17…RF-24, RF-80…RF-84, SEG-01…SEG-03, SEG-10, RNF-12 | `ml-service/tests/test_integridad.py`, `test_api.py`, `test_modelos_sklearn.py`, `backend/tests/unit/test_modelos.py`, `api/test_admin_modelos.py`, `integracion/test_contrato_ml.py` |
 | Paquete compartido | RF-10, RF-11, RF-12, RNF-13 (pendiente datos) | `shared/qhawai_features/tests/*` |
 
 ## Núcleo

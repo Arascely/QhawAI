@@ -11,17 +11,19 @@
 | 2 | Migraciones Alembic + seed | ✅ |
 | 3 | Auth + RBAC | ✅ |
 | 4 | Predicciones, ajuste El Niño, mapa (GeoJSON + IDW) con caché | ✅ |
-| 5 | ml-service con modelo de ejemplo y verificación SHA-256 | ⏳ |
+| 5 | ml-service con modelo de ejemplo y verificación SHA-256 | ✅ |
 | 6 | Suscripciones + FakePago | ⏳ |
 | 7 | GitHub Actions + k6 | ⏳ |
 | 8 | Frontend esqueleto + Playwright | ⏳ |
 
 ## Siguiente paso exacto
 
-Bloque 5: ml-service (`ml-service/src/qhawai_ml/`): verificador SHA-256, cargador joblib con
-validación de JSON y versión de scikit-learn, API `/predict`, `/model/info`, `/model/reload`,
-script `scripts/entrenar_ejemplo.py` (árbol y logística con datos sintéticos de `qhawai_features`)
-y en el backend el servicio de modelos (`POST /admin/modelos`, `/activar?ranura=`).
+Bloque 6: suscripciones + FakePago. Dominio `dominio/suscripcion.py` (máquina de estados) y
+`dominio/pago.py`; casos de uso en `aplicacion/casos_uso/suscripciones.py` (crear, renovar,
+cambiar zonas, cancelar, revisar vencimientos, notificar alertas, métricas de negocio) y
+`pagos.py` (PagoPort, FakePago firmado HMAC, MercadoPagoSandbox con interfaz lista, webhook
+idempotente); repos SQL/memoria; rutas `/planes`, `/suscripciones`, `/webhooks/*`, `/dev/pagos`;
+worker APScheduler.
 
 ## Hecho (detalle)
 
@@ -42,6 +44,11 @@ y en el backend el servicio de modelos (`POST /admin/modelos`, `/activar?ranura=
 - **Bloque 4:** dominio (AjusteENSO, niveles, IDW, confianza), pipeline CSV → SPI → predicciones
   (2 ranuras) → mapa precalculado, ENSO sin reentrenar, consultas con caché Redis + ETag,
   rutas públicas/privadas/admin, códigos reales de las 12 estaciones. 155 pruebas en verde.
+
+- **Bloque 5:** ml-service con verificación SHA-256 previa a `joblib.load`, validación de JSON y de
+  la versión de scikit-learn, carga atómica, 2 modelos de ejemplo (árbol, logística) y en el
+  backend registro/activación por ranura, estado de sincronización y métricas. Contrato
+  backend ↔ ml-service probado con los modelos reales de ejemplo.
 
 ## Pendiente / limitaciones conocidas
 
