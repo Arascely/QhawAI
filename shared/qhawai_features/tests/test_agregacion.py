@@ -1,7 +1,6 @@
 from datetime import date
 
 import pytest
-
 from qhawai_features.agregacion import (
     ConfigAgregacion,
     ModoAgregacion,
@@ -28,7 +27,10 @@ def test_texto_invalido_lanza_error():
 
 
 def _dias(mes: Mes, valor: float, faltantes: set[int] = frozenset()) -> dict:
-    return {date(mes.anio, mes.mes, d): (None if d in faltantes else valor) for d in range(1, mes.dias() + 1)}
+    return {
+        date(mes.anio, mes.mes, d): (None if d in faltantes else valor)
+        for d in range(1, mes.dias() + 1)
+    }
 
 
 def test_mes_completo_suma():
@@ -58,7 +60,9 @@ def test_modo_sumar():
 def test_umbral_configurable():
     dias = _dias(Mes(2023, 4), 1.0, faltantes=set(range(1, 11)))  # 20/30 = 66 %
     assert agregar_mes(Mes(2023, 4), dias, ConfigAgregacion()).es_nulo
-    assert not agregar_mes(Mes(2023, 4), dias, ConfigAgregacion(min_fraccion_dias_validos=0.6)).es_nulo
+    assert not agregar_mes(
+        Mes(2023, 4), dias, ConfigAgregacion(min_fraccion_dias_validos=0.6)
+    ).es_nulo
 
 
 def test_bisiesto():

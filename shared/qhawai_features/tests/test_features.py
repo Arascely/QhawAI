@@ -1,5 +1,4 @@
 import pytest
-
 from qhawai_features.features import (
     FEATURES_CANONICAS,
     AtributosEstacion,
@@ -29,7 +28,9 @@ def test_vector_completo():
 
 def test_mes_ciclico_t_y_t_mas_1():
     base = construir_features(T, PRECIP, SPI3, SPI6, EST)
-    objetivo = construir_features(T, PRECIP, SPI3, SPI6, EST, config=ConfigFeatures(MesCiclico.OBJETIVO))
+    objetivo = construir_features(
+        T, PRECIP, SPI3, SPI6, EST, config=ConfigFeatures(MesCiclico.OBJETIVO)
+    )
     assert (base["mes_sin"], base["mes_cos"]) == codificacion_ciclica(3)
     assert (objetivo["mes_sin"], objetivo["mes_cos"]) == codificacion_ciclica(4)
 

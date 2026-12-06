@@ -52,7 +52,10 @@ class CalculadorSPI(Protocol):
         ...
 
     def calcular(
-        self, serie: Mapping[Mes, float | None], escala: int, parametros: Mapping[int, ParametrosSPI]
+        self,
+        serie: Mapping[Mes, float | None],
+        escala: int,
+        parametros: Mapping[int, ParametrosSPI],
     ) -> dict[Mes, float]:
         """SPI por mes para toda la serie, usando parámetros ya calibrados."""
         ...
@@ -121,7 +124,10 @@ class CalculadorSPIGammaMLE:
         return parametros
 
     def calcular(
-        self, serie: Mapping[Mes, float | None], escala: int, parametros: Mapping[int, ParametrosSPI]
+        self,
+        serie: Mapping[Mes, float | None],
+        escala: int,
+        parametros: Mapping[int, ParametrosSPI],
     ) -> dict[Mes, float]:
         sumas = sumas_moviles(serie, escala)
         resultado: dict[Mes, float] = {}
@@ -137,7 +143,9 @@ def spi_desde_parametros(valor: float, p: ParametrosSPI) -> float:
     """Transforma una suma de precipitación en SPI con parámetros ya calibrados."""
     from scipy import stats
 
-    acumulada = p.prob_cero + (1 - p.prob_cero) * float(stats.gamma.cdf(valor, p.alfa, scale=p.beta))
+    acumulada = p.prob_cero + (1 - p.prob_cero) * float(
+        stats.gamma.cdf(valor, p.alfa, scale=p.beta)
+    )
     # Evita ±infinito en los extremos de la normal.
     acumulada = min(max(acumulada, 1e-12), 1 - 1e-12)
     spi = float(stats.norm.ppf(acumulada))

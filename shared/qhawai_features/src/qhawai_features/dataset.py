@@ -36,7 +36,9 @@ class SeriesEstacion:
     """Resultado intermedio: útil para inspeccionar cada etapa en el notebook."""
 
     mensual: dict[Mes, float | None]
-    parametros: dict[int, dict[int, ParametrosSPI]] = field(default_factory=dict)  # escala → mes → p
+    parametros: dict[int, dict[int, ParametrosSPI]] = field(
+        default_factory=dict
+    )  # escala → mes → p
     spi: dict[int, dict[Mes, float]] = field(default_factory=dict)  # escala → mes → valor
 
 
@@ -82,5 +84,7 @@ def construir_dataset_estacion(
             )
         except FeatureFaltante:
             continue
-        filas.append({"fecha_base": str(fecha_base), **feats, "sequia_t1": int(objetivo <= UMBRAL_SEQUIA)})
+        filas.append(
+            {"fecha_base": str(fecha_base), **feats, "sequia_t1": int(objetivo <= UMBRAL_SEQUIA)}
+        )
     return filas

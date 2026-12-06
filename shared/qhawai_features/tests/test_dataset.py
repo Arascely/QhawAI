@@ -4,7 +4,9 @@ from qhawai_features.mes import Mes
 
 
 def test_pipeline_completo(serie_diaria_sintetica):
-    filas = construir_dataset_estacion(serie_diaria_sintetica, AtributosEstacion(2761, -13.16, -74.22))
+    filas = construir_dataset_estacion(
+        serie_diaria_sintetica, AtributosEstacion(2761, -13.16, -74.22)
+    )
     assert len(filas) > 300
     primera = filas[0]
     assert set(FEATURES_CANONICAS) <= set(primera)

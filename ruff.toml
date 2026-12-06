@@ -6,6 +6,7 @@ extend-exclude = ["frontend", "db/migraciones/versions"]
 [lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "N"]
 ignore = [
+    "E501",                        # el largo de línea lo controla ruff format
     "RUF001", "RUF002", "RUF003",  # tildes y caracteres en español son intencionales
     "N818",                        # nombres de excepciones en español
 ]

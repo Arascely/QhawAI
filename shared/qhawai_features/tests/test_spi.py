@@ -3,7 +3,6 @@ import math
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-
 from qhawai_features.agregacion import ConfigAgregacion, agregar_serie
 from qhawai_features.mes import Mes
 from qhawai_features.spi import (
@@ -19,7 +18,13 @@ PERIODO = PeriodoCalibracion(Mes(1993, 1), Mes(2014, 12))
 
 
 def test_sumas_moviles_nulas_si_falta_un_mes():
-    serie = {Mes(2020, 1): 1.0, Mes(2020, 2): 2.0, Mes(2020, 3): 3.0, Mes(2020, 4): None, Mes(2020, 5): 5.0}
+    serie = {
+        Mes(2020, 1): 1.0,
+        Mes(2020, 2): 2.0,
+        Mes(2020, 3): 3.0,
+        Mes(2020, 4): None,
+        Mes(2020, 5): 5.0,
+    }
     s = sumas_moviles(serie, 3)
     assert s[Mes(2020, 3)] == 6.0
     assert s[Mes(2020, 1)] is None  # faltan meses previos
@@ -28,9 +33,16 @@ def test_sumas_moviles_nulas_si_falta_un_mes():
 
 @pytest.mark.parametrize(
     ("valor", "categoria"),
-    [(2.1, "extremadamente_humedo"), (1.7, "muy_humedo"), (1.2, "moderadamente_humedo"),
-     (0.0, "normal"), (-0.99, "normal"), (-1.0, "sequia_moderada"), (-1.6, "sequia_severa"),
-     (-2.0, "sequia_extrema")],
+    [
+        (2.1, "extremadamente_humedo"),
+        (1.7, "muy_humedo"),
+        (1.2, "moderadamente_humedo"),
+        (0.0, "normal"),
+        (-0.99, "normal"),
+        (-1.0, "sequia_moderada"),
+        (-1.6, "sequia_severa"),
+        (-2.0, "sequia_extrema"),
+    ],
 )
 def test_categorias_mckee(valor, categoria):
     assert categoria_spi(valor) == categoria
@@ -38,7 +50,10 @@ def test_categorias_mckee(valor, categoria):
 
 @pytest.fixture
 def mensual(serie_diaria_sintetica):
-    return {m: v.precipitacion_mm for m, v in agregar_serie(serie_diaria_sintetica, ConfigAgregacion()).items()}
+    return {
+        m: v.precipitacion_mm
+        for m, v in agregar_serie(serie_diaria_sintetica, ConfigAgregacion()).items()
+    }
 
 
 def test_calibra_solo_con_periodo(mensual):
@@ -52,7 +67,9 @@ def test_calibra_solo_con_periodo(mensual):
 def test_datos_fuera_del_periodo_no_cambian_la_calibracion(mensual):
     calc = CalculadorSPIGammaMLE()
     base = calc.calibrar(mensual, 3, PERIODO)
-    alterada = {m: (v * 10 if v is not None and m > Mes(2015, 6) else v) for m, v in mensual.items()}
+    alterada = {
+        m: (v * 10 if v is not None and m > Mes(2015, 6) else v) for m, v in mensual.items()
+    }
     assert calc.calibrar(alterada, 3, PERIODO) == base
 
 

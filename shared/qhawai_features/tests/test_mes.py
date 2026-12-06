@@ -1,7 +1,6 @@
 from datetime import date
 
 import pytest
-
 from qhawai_features.mes import Mes, rango_meses
 
 
@@ -33,7 +32,10 @@ def test_conversiones():
 
 def test_rango():
     assert rango_meses(Mes(2024, 11), Mes(2025, 2)) == [
-        Mes(2024, 11), Mes(2024, 12), Mes(2025, 1), Mes(2025, 2)
+        Mes(2024, 11),
+        Mes(2024, 12),
+        Mes(2025, 1),
+        Mes(2025, 2),
     ]
     assert rango_meses(Mes(2025, 2), Mes(2024, 11)) == []
 
