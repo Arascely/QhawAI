@@ -31,9 +31,9 @@ def test_seed_es_idempotente(bd_migrada):
 def test_ubicacion_generada_por_postgis(bd_migrada):
     with bd_migrada.connect() as conn:
         lat = conn.execute(
-            text("SELECT ST_Y(ubicacion::geometry) FROM estacion WHERE codigo = 'PROV-001'")
+            text("SELECT ST_Y(ubicacion::geometry) FROM estacion WHERE codigo = '000660'")
         ).scalar_one()
-        assert lat == pytest.approx(-13.1588)
+        assert lat == pytest.approx(-12.94)
 
 
 def test_check_riesgo_ajustado(bd_migrada):

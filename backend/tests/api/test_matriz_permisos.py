@@ -18,9 +18,35 @@ def _marcas(dependant):
         yield from _marcas(d)
 
 
+def expandir(rutas, prefijo=""):
+    """Expande los routers incluidos (FastAPI ≥ 0.16x los guarda como `_IncludedRouter`)."""
+    for r in rutas:
+        if isinstance(r, APIRoute):
+            yield r if not prefijo else _con_prefijo(r, prefijo)
+        elif hasattr(r, "original_router"):
+            yield from expandir(
+                r.original_router.routes, prefijo + (r.include_context.prefix or "")
+            )
+
+
+def _con_prefijo(r, prefijo):
+    import copy
+
+    copia = copy.copy(r)
+    copia.path = prefijo + r.path
+    return copia
+
+
 def _rutas():
     app = crear_app(contenedor_prueba())
-    return app, [r for r in app.routes if isinstance(r, APIRoute)]
+    return app, list(expandir(app.routes))
+
+
+def test_se_registran_todas_las_rutas():
+    _, rutas = _rutas()
+    caminos = {r.path for r in rutas}
+    assert {"/auth/token", "/cuenta", "/estaciones", "/mapa/grilla", "/admin/datos"} <= caminos
+    assert len(rutas) > 25
 
 
 def test_toda_ruta_declara_acceso():
