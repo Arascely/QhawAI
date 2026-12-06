@@ -1,0 +1,2123 @@
+openapi: 3.1.0
+info:
+  title: QhawAI API
+  version: 0.3.0
+  summary: Monitoreo y predicción de sequía (SPI-3) para Ayacucho, con planes, pagos simulados y mapa de riesgo.
+  description: |
+    API principal de QhawAI.
+
+    **Acceso.** Las rutas sin `security` son públicas y **cacheables por el CDN**: devuelven el mismo
+    contenido a todos (modelo `estandar`, sin detalle distrital). Las rutas con `security` exigen un
+    JWT con los scopes indicados o, cuando se indica, una `X-API-Key` del plan Empresa; responden
+    con `Cache-Control: private, no-store`. Ver `specs/modulos/M1-usuarios-roles.md`.
+
+    **Rate limiting.** Todas las respuestas incluyen `RateLimit-Limit`, `RateLimit-Remaining` y
+    `RateLimit-Reset`. Al superar el límite: 429 con `Retry-After`.
+
+    **Riesgo.** Toda predicción expone `probabilidad_modelo`, `riesgo_ajustado`,
+    `ajuste_enso_aplicado` y `nivel_riesgo` (M4).
+
+    Fechas mensuales en formato `YYYY-MM`. Errores en `application/problem+json` (RFC 9457).
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8000
+    description: Desarrollo local (docker compose, perfil dev)
+  - url: https://api.example.org
+    description: Prototipo detrás de Cloudflare (el dominio real está pendiente)
+tags:
+  - name: salud
+  - name: estaciones
+  - name: predicciones
+  - name: mapa
+  - name: zonas
+  - name: enso
+  - name: planes
+  - name: auth
+  - name: cuenta
+  - name: suscripciones
+  - name: pagos
+  - name: reportes
+  - name: admin
+  - name: dev
+
+paths:
+  # ───────────────────────── Salud ─────────────────────────
+  /health:
+    get:
+      tags: [salud]
+      operationId: salud
+      summary: Comprobación de vida
+      responses:
+        '200':
+          description: El proceso está vivo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Salud' }
+
+  /health/ready:
+    get:
+      tags: [salud]
+      operationId: saludListo
+      summary: Comprobación de dependencias (PostgreSQL, Redis, ml-estandar, ml-mejor)
+      responses:
+        '200':
+          description: Listo (puede estar `degradado` si una ranura no está sincronizada)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Salud' }
+        '503':
+          description: PostgreSQL no responde
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Salud' }
+
+  # ───────────────────────── Estaciones y SPI ─────────────────────────
+  /estaciones:
+    get:
+      tags: [estaciones]
+      operationId: listarEstaciones
+      summary: Estaciones en GeoJSON con último SPI-3 y última predicción, ranura estándar (RF-01)
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: FeatureCollection de las 12 estaciones activas
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPublico' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/geo+json:
+              schema: { $ref: '#/components/schemas/EstacionesGeoJSON' }
+        '304': { $ref: '#/components/responses/NoModificado' }
+
+  /estaciones/{id}/spi:
+    get:
+      tags: [estaciones]
+      operationId: obtenerSerieSPIPublica
+      summary: SPI-3 o SPI-6 de los últimos 12 meses (RF-02)
+      parameters:
+        - $ref: '#/components/parameters/EstacionId'
+        - $ref: '#/components/parameters/Escala'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Serie ordenada por fecha ascendente (máximo 12 puntos)
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPublico' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SerieSPI' }
+        '304': { $ref: '#/components/responses/NoModificado' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /estaciones/{id}/spi/historico:
+    get:
+      tags: [estaciones]
+      operationId: obtenerSerieSPICompleta
+      summary: Serie SPI completa en un rango (RF-02b)
+      security:
+        - oauth2: ['historico:completo']
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/EstacionId'
+        - $ref: '#/components/parameters/Escala'
+        - name: desde
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+        - name: hasta
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+      responses:
+        '200':
+          description: Serie ordenada (rango máximo de 600 meses)
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SerieSPI' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  # ───────────────────────── Predicciones ─────────────────────────
+  /predicciones:
+    get:
+      tags: [predicciones]
+      operationId: listarPrediccionesPorMes
+      summary: Predicciones de todas las estaciones para un mes objetivo, ranura estándar (RF-03)
+      description: Nunca llama al ml-service.
+      parameters:
+        - $ref: '#/components/parameters/FechaObjetivo'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Predicciones del mes
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPublico' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrediccionesDelMes' }
+        '304': { $ref: '#/components/responses/NoModificado' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /predicciones/{estacion_id}:
+    get:
+      tags: [predicciones]
+      operationId: listarPrediccionesPorEstacion
+      summary: Historial de predicciones de una estación (RF-04); ranura según `modelo:mejor`
+      security:
+        - oauth2: ['historico:completo']
+        - apiKey: []
+      parameters:
+        - name: estacion_id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 240, default: 24 }
+      responses:
+        '200':
+          description: Predicciones por fecha_objetivo descendente
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HistorialPredicciones' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  # ───────────────────────── Mapa ─────────────────────────
+  /mapa/provincias:
+    get:
+      tags: [mapa]
+      operationId: mapaProvincias
+      summary: Coroplético de riesgo por provincia, ranura estándar (RF-71)
+      parameters:
+        - $ref: '#/components/parameters/FechaObjetivo'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Snapshot precalculado
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlMapa' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/geo+json:
+              schema: { $ref: '#/components/schemas/CapaZonas' }
+        '304': { $ref: '#/components/responses/NoModificado' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /mapa/grilla:
+    get:
+      tags: [mapa]
+      operationId: mapaGrilla
+      summary: Grilla de riesgo interpolado por IDW desde las estaciones, ranura estándar (RF-73)
+      parameters:
+        - $ref: '#/components/parameters/FechaObjetivo'
+        - name: formato
+          in: query
+          schema: { type: string, enum: [geojson, matriz], default: geojson }
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Snapshot precalculado
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlMapa' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/geo+json:
+              schema: { $ref: '#/components/schemas/GrillaGeoJSON' }
+            application/json:
+              schema: { $ref: '#/components/schemas/GrillaMatriz' }
+        '304': { $ref: '#/components/responses/NoModificado' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /mapa/distritos:
+    get:
+      tags: [mapa]
+      operationId: mapaDistritos
+      summary: Coroplético por distrito filtrado por las zonas del usuario; ranura según el plan (RF-72)
+      security:
+        - oauth2: ['zonas:propias']
+        - oauth2: ['zonas:todas']
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/FechaObjetivo'
+      responses:
+        '200':
+          description: Distritos permitidos
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/geo+json:
+              schema: { $ref: '#/components/schemas/CapaZonas' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+
+  # ───────────────────────── Zonas ─────────────────────────
+  /zonas:
+    get:
+      tags: [zonas]
+      operationId: catalogoZonas
+      summary: Catálogo de distritos de Ayacucho, sin riesgo (RF-77)
+      responses:
+        '200':
+          description: Distritos agrupados por provincia
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlCatalogo' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ZonaCatalogo' }
+
+  /zonas/{ubigeo}:
+    get:
+      tags: [zonas]
+      operationId: detalleZona
+      summary: Riesgo actual de un distrito y las 3 estaciones más cercanas (RF-76)
+      security:
+        - oauth2: ['zonas:propias']
+        - oauth2: ['zonas:todas']
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/UbigeoDistrito'
+        - $ref: '#/components/parameters/FechaObjetivo'
+      responses:
+        '200':
+          description: Detalle de la zona
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DetalleZona' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  /zonas/{ubigeo}/historial:
+    get:
+      tags: [zonas]
+      operationId: historialZona
+      summary: Historial mensual de riesgo de un distrito (RF-76)
+      security:
+        - oauth2: ['historico:completo']
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/UbigeoDistrito'
+        - name: desde
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+        - name: hasta
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+      responses:
+        '200':
+          description: Serie mensual de riesgo
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HistorialZona' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  # ───────────────────────── Reportes ─────────────────────────
+  /reportes/zonas.pdf:
+    get:
+      tags: [reportes]
+      operationId: reporteZonasPdf
+      summary: Reporte PDF de riesgo por distrito (RF-78)
+      security:
+        - oauth2: ['reportes:pdf']
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/FechaObjetivo'
+        - name: ubigeos
+          in: query
+          description: Lista separada por comas; si se omite, todo el departamento
+          schema: { type: string, pattern: '^05[0-9]{4}(,05[0-9]{4})*$' }
+      responses:
+        '200':
+          description: Archivo PDF
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+            Content-Disposition:
+              schema: { type: string, examples: ['attachment; filename="qhawai-2026-04.pdf"'] }
+          content:
+            application/pdf:
+              schema: { type: string, contentMediaType: application/pdf }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '429': { $ref: '#/components/responses/DemasiadasSolicitudes' }
+
+  # ───────────────────────── ENSO y planes ─────────────────────────
+  /enso:
+    get:
+      tags: [enso]
+      operationId: listarEstadosENSO
+      summary: Estados ENSO registrados (RF-65)
+      parameters:
+        - name: desde
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+        - name: hasta
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+      responses:
+        '200':
+          description: Por mes descendente; por defecto, los últimos 24 meses
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPublico' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EstadoENSO' }
+
+  /planes:
+    get:
+      tags: [planes]
+      operationId: listarPlanes
+      summary: Planes disponibles con precio y capacidades (RF-40)
+      responses:
+        '200':
+          description: Planes activos
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlCatalogo' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Plan' }
+
+  # ───────────────────────── Auth ─────────────────────────
+  /auth/registro:
+    post:
+      tags: [auth]
+      operationId: registrarse
+      summary: Registro de agricultor o empresa (RF-30)
+      description: Responde 202 tanto si el email es nuevo como si ya existe (no permite enumerar usuarios).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Registro' }
+      responses:
+        '202': { $ref: '#/components/responses/Aceptado' }
+        '422': { $ref: '#/components/responses/Invalido' }
+        '429': { $ref: '#/components/responses/DemasiadasSolicitudes' }
+
+  /auth/verificar-email:
+    post:
+      tags: [auth]
+      operationId: verificarEmail
+      summary: Verificación de email simulada (RF-31)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, minLength: 32, maxLength: 64 }
+      responses:
+        '204': { description: Email verificado }
+        '400':
+          description: Token inválido, usado o vencido (mensaje genérico)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+
+  /auth/reenviar-verificacion:
+    post:
+      tags: [auth]
+      operationId: reenviarVerificacion
+      summary: Reenviar el email de verificación (máximo 3 por hora)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '202': { $ref: '#/components/responses/Aceptado' }
+        '429': { $ref: '#/components/responses/DemasiadasSolicitudes' }
+
+  /auth/token:
+    post:
+      tags: [auth]
+      operationId: iniciarSesion
+      summary: Login; devuelve el access token y fija la cookie de refresh (RF-32)
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Sesión iniciada
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+            Set-Cookie: { $ref: '#/components/headers/SetCookieRefresh' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Token' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '429': { $ref: '#/components/responses/DemasiadasSolicitudes' }
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: renovarSesion
+      summary: Rota el refresh token y emite un access token con los permisos actualizados (RF-33)
+      security:
+        - cookieRefresh: []
+      parameters:
+        - name: X-Requested-With
+          in: header
+          required: true
+          schema: { type: string, const: qhawai }
+      responses:
+        '200':
+          description: Sesión renovada
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+            Set-Cookie: { $ref: '#/components/headers/SetCookieRefresh' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Token' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: cerrarSesion
+      summary: Revoca la familia del refresh token (RF-34)
+      security:
+        - cookieRefresh: []
+      responses:
+        '204':
+          description: Sesión cerrada; la cookie se borra
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SetCookieRefresh' }
+
+  # ───────────────────────── Cuenta ─────────────────────────
+  /cuenta:
+    get:
+      tags: [cuenta]
+      operationId: obtenerCuenta
+      summary: Perfil y permisos efectivos (RF-37)
+      security:
+        - oauth2: [cuenta]
+      responses:
+        '200':
+          description: Perfil
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Perfil' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+    patch:
+      tags: [cuenta]
+      operationId: actualizarCuenta
+      summary: Actualizar nombre, teléfono y canal de alertas
+      security:
+        - oauth2: [cuenta]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PerfilActualizacion' }
+      responses:
+        '200':
+          description: Perfil actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Perfil' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /cuenta/api-keys:
+    get:
+      tags: [cuenta]
+      operationId: listarApiKeys
+      summary: API keys del usuario (solo el prefijo) (RF-38)
+      security:
+        - oauth2: [api]
+      responses:
+        '200':
+          description: Lista
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ApiKey' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+    post:
+      tags: [cuenta]
+      operationId: crearApiKey
+      summary: Crear una API key; el secreto se devuelve una sola vez
+      security:
+        - oauth2: [api]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre]
+              properties:
+                nombre: { type: string, minLength: 1, maxLength: 60 }
+                expira_en: { type: ['string', 'null'], format: date-time }
+      responses:
+        '201':
+          description: Key creada
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiKeyCreada' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+
+  /cuenta/api-keys/{id}:
+    delete:
+      tags: [cuenta]
+      operationId: revocarApiKey
+      summary: Revocar una API key
+      security:
+        - oauth2: [api]
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      responses:
+        '204': { description: Revocada }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  /cuenta/suscripcion:
+    get:
+      tags: [cuenta]
+      operationId: obtenerMiSuscripcion
+      summary: Suscripción activa o pendiente del usuario
+      security:
+        - oauth2: [cuenta]
+      responses:
+        '200':
+          description: Suscripción (o `null` si tiene el plan Gratis)
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Suscripcion'
+                  - type: 'null'
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+
+  /cuenta/pagos:
+    get:
+      tags: [pagos]
+      operationId: listarMisPagos
+      summary: Historial de pagos del usuario
+      security:
+        - oauth2: [cuenta]
+      responses:
+        '200':
+          description: Pagos
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Pago' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+
+  /cuenta/pagos/{id}:
+    get:
+      tags: [pagos]
+      operationId: obtenerMiPago
+      summary: Estado de un pago (el frontend lo consulta al volver del checkout)
+      security:
+        - oauth2: [cuenta]
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      responses:
+        '200':
+          description: Pago
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pago' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  /cuenta/notificaciones:
+    get:
+      tags: [cuenta]
+      operationId: listarMisNotificaciones
+      summary: Alertas recibidas (RF-49)
+      security:
+        - oauth2: [alertas]
+      parameters:
+        - $ref: '#/components/parameters/Pagina'
+      responses:
+        '200':
+          description: Notificaciones por fecha descendente
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Notificacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+
+  # ───────────────────────── Suscripciones ─────────────────────────
+  /suscripciones:
+    post:
+      tags: [suscripciones]
+      operationId: crearSuscripcion
+      summary: Suscribirse a un plan; devuelve la URL de checkout (RF-41)
+      description: Requiere el email verificado. El monto se toma del plan en el servidor.
+      security:
+        - oauth2: [cuenta]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SolicitudSuscripcion' }
+      responses:
+        '201':
+          description: Suscripción pendiente y pago iniciado
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Checkout' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /suscripciones/{id}/renovar:
+    post:
+      tags: [suscripciones]
+      operationId: renovarSuscripcion
+      summary: Crear un pago de renovación (RF-45)
+      security:
+        - oauth2: [cuenta]
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      responses:
+        '201':
+          description: Pago de renovación iniciado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Checkout' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+
+  /suscripciones/{id}/zonas:
+    put:
+      tags: [suscripciones]
+      operationId: cambiarZonas
+      summary: Reemplazar las zonas (una vez por periodo) (RF-46)
+      security:
+        - oauth2: [cuenta]
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [zonas]
+              properties:
+                zonas:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/UbigeoDistrito' }
+      responses:
+        '200':
+          description: Zonas actualizadas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Suscripcion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /suscripciones/{id}/cancelar:
+    post:
+      tags: [suscripciones]
+      operationId: cancelarSuscripcion
+      summary: Cancelar una suscripción pendiente
+      security:
+        - oauth2: [cuenta]
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      responses:
+        '200':
+          description: Cancelada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Suscripcion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+
+  # ───────────────────────── Webhooks de pago ─────────────────────────
+  /webhooks/mercadopago:
+    post:
+      tags: [pagos]
+      operationId: webhookMercadoPago
+      summary: Notificación de Mercado Pago, autenticada con HMAC-SHA256 (RF-52)
+      description: |
+        Manifiesto firmado: `id:{data.id};request-id:{x-request-id};ts:{ts};`.
+        La firma va en `x-signature: ts=<ts>,v1=<hex>`. El estado real se confirma con la API de Mercado Pago.
+      parameters:
+        - $ref: '#/components/parameters/XSignature'
+        - $ref: '#/components/parameters/XRequestId'
+        - $ref: '#/components/parameters/DataId'
+        - name: type
+          in: query
+          schema: { type: string, examples: [payment] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: 'Procesado, duplicado o ignorado' }
+        '401': { $ref: '#/components/responses/FirmaInvalida' }
+        '500': { description: 'Error transitorio; el proveedor reintentará' }
+
+  /webhooks/fake:
+    post:
+      tags: [pagos]
+      operationId: webhookFakePago
+      summary: Notificación de FakePago (solo ENTORNO dev/test); mismo esquema HMAC
+      parameters:
+        - $ref: '#/components/parameters/XSignature'
+        - $ref: '#/components/parameters/XRequestId'
+        - $ref: '#/components/parameters/DataId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: 'Procesado, duplicado o ignorado' }
+        '401': { $ref: '#/components/responses/FirmaInvalida' }
+        '404': { description: No disponible en producción }
+
+  /dev/pagos/{id}/{resultado}:
+    post:
+      tags: [dev]
+      operationId: simularPago
+      summary: Simula el resultado de un pago con FakePago (solo ENTORNO dev/test)
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+        - name: resultado
+          in: path
+          required: true
+          schema: { type: string, enum: [aprobar, rechazar, reembolsar] }
+      responses:
+        '202': { description: Webhook firmado enviado a /webhooks/fake }
+        '404': { description: Pago inexistente o ENTORNO=prod }
+
+  # ───────────────────────── Admin: datos y predicciones ─────────────────────────
+  /admin/datos:
+    post:
+      tags: [admin]
+      operationId: cargarDatos
+      summary: Cargar datos diarios SENAMHI desde CSV (RF-08 a RF-13)
+      description: |
+        Rechaza archivos ya cargados (SHA-256). Hace *upsert* de los días (`S/D` y `-888` → nulo),
+        reagrega por días válidos, recalcula SPI-3/6, genera predicciones de ambas ranuras con el ajuste
+        ENSO, precalcula el mapa, notifica e invalida la caché.
+      security:
+        - oauth2: ['datos:cargar']
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archivo]
+              properties:
+                archivo:
+                  type: string
+                  contentMediaType: text/csv
+                  description: CSV UTF-8, máximo 10 MB
+                estacion_codigo:
+                  type: string
+                  description: Obligatorio solo si el CSV no trae la columna `estacion_codigo`
+      responses:
+        '200':
+          description: Carga procesada (puede incluir filas rechazadas)
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumenCarga' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409':
+          description: El archivo ya fue cargado (mismo SHA-256)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problema'
+                  - type: object
+                    properties:
+                      carga_id_previa: { type: integer }
+        '413': { $ref: '#/components/responses/DemasiadoGrande' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /admin/predicciones/generar:
+    post:
+      tags: [admin]
+      operationId: generarPredicciones
+      summary: Regenerar predicciones de ambas ranuras (RF-14)
+      security:
+        - oauth2: ['datos:cargar']
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fecha_base: { $ref: '#/components/schemas/Mes' }
+                estacion_ids:
+                  type: array
+                  items: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Predicciones generadas
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultadoGeneracion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409': { $ref: '#/components/responses/ModeloDesincronizado' }
+        '502': { $ref: '#/components/responses/ErrorModelo' }
+        '503': { $ref: '#/components/responses/MLNoDisponible' }
+
+  /admin/mapa/precalcular:
+    post:
+      tags: [admin]
+      operationId: precalcularMapa
+      summary: Precalcular los snapshots del mapa (RF-79)
+      security:
+        - oauth2: ['datos:cargar']
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fecha_objetivo: { $ref: '#/components/schemas/Mes' }
+      responses:
+        '200':
+          description: Snapshots generados
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultadoPrecalculo' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+
+  # ───────────────────────── Admin: modelos ─────────────────────────
+  /admin/modelos:
+    get:
+      tags: [admin]
+      operationId: listarModelos
+      summary: Versiones registradas con su ranura (RF-19)
+      security:
+        - oauth2: ['modelos:gestionar']
+      responses:
+        '200':
+          description: Versiones por fecha de registro descendente
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ModeloVersion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+    post:
+      tags: [admin]
+      operationId: registrarModelo
+      summary: Registrar una versión con los SHA-256 de sus archivos (RF-17, SEG-01)
+      security:
+        - oauth2: ['modelos:gestionar']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistroModelo' }
+      responses:
+        '201':
+          description: Versión registrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModeloVersion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /admin/modelos/{version}/activar:
+    post:
+      tags: [admin]
+      operationId: activarModelo
+      summary: Cargar la versión en el ml-service de una ranura, verificando los hashes (RF-18, RF-80)
+      security:
+        - oauth2: ['modelos:gestionar']
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/NombreVersion' }
+        - name: ranura
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/Ranura' }
+        - name: regenerar
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        '200':
+          description: Modelo asignado a la ranura
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [modelo, ranura]
+                properties:
+                  modelo: { $ref: '#/components/schemas/ModeloVersion' }
+                  ranura: { $ref: '#/components/schemas/Ranura' }
+                  generacion:
+                    oneOf:
+                      - $ref: '#/components/schemas/ResultadoGeneracion'
+                      - type: 'null'
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '502': { $ref: '#/components/responses/ErrorModelo' }
+        '503': { $ref: '#/components/responses/MLNoDisponible' }
+
+  /admin/modelo:
+    get:
+      tags: [admin]
+      operationId: estadoRanuras
+      summary: Modelo cargado en cada ranura y si está sincronizado con la BD (RF-84)
+      security:
+        - oauth2: ['modelos:gestionar']
+      responses:
+        '200':
+          description: Estado por ranura
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EstadoRanura' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+
+  /admin/modelos/metricas:
+    get:
+      tags: [admin]
+      operationId: metricasModelos
+      summary: Métricas offline y en operación por versión, modelo puro y ajustado por ENSO (RF-82)
+      security:
+        - oauth2: ['modelos:metricas']
+      parameters:
+        - name: desde
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+        - name: hasta
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+      responses:
+        '200':
+          description: Métricas
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetricasModelos' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+
+  # ───────────────────────── Admin: ENSO ─────────────────────────
+  /admin/enso/{mes}:
+    parameters:
+      - name: mes
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Mes' }
+    put:
+      tags: [admin]
+      operationId: registrarEstadoENSO
+      summary: Crear o actualizar el estado ENSO de un mes y recalcular el riesgo (RF-60, RF-64)
+      security:
+        - oauth2: ['enso:gestionar']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EstadoENSOEntrada' }
+      responses:
+        '200':
+          description: Registrado y recalculado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultadoRecalculoENSO' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '422': { $ref: '#/components/responses/Invalido' }
+    delete:
+      tags: [admin]
+      operationId: eliminarEstadoENSO
+      summary: Eliminar el registro de un mes y recalcular
+      security:
+        - oauth2: ['enso:gestionar']
+      responses:
+        '200':
+          description: Eliminado y recalculado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultadoRecalculoENSO' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  # ───────────────────────── Admin: negocio ─────────────────────────
+  /admin/negocio/metricas:
+    get:
+      tags: [admin]
+      operationId: metricasNegocio
+      summary: Suscriptores, MRR, ingresos, churn (RF-48)
+      security:
+        - oauth2: ['negocio:ver']
+      parameters:
+        - name: desde
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+        - name: hasta
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+      responses:
+        '200':
+          description: Métricas
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetricasNegocio' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+
+  /admin/suscripciones:
+    get:
+      tags: [admin]
+      operationId: listarSuscripciones
+      summary: Listado de suscripciones (emails enmascarados)
+      security:
+        - oauth2: ['negocio:ver']
+      parameters:
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoSuscripcion' }
+        - name: plan
+          in: query
+          schema: { $ref: '#/components/schemas/CodigoPlan' }
+        - $ref: '#/components/parameters/Pagina'
+      responses:
+        '200':
+          description: Página de suscripciones
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, pagina]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/SuscripcionAdmin' }
+                  total: { type: integer }
+                  pagina: { type: integer }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+
+  /admin/pagos:
+    get:
+      tags: [admin]
+      operationId: listarPagos
+      summary: Listado de pagos
+      security:
+        - oauth2: ['negocio:ver']
+      parameters:
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoPago' }
+        - $ref: '#/components/parameters/Pagina'
+      responses:
+        '200':
+          description: Página de pagos
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, pagina]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Pago' }
+                  total: { type: integer }
+                  pagina: { type: integer }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      description: JWT HS256 de 15 min. Los scopes del token salen del rol y del plan activo (M1).
+      flows:
+        password:
+          tokenUrl: /auth/token
+          refreshUrl: /auth/refresh
+          scopes:
+            cuenta: Perfil, suscripción y pagos propios
+            'zonas:propias': Detalle distrital de las zonas suscritas
+            'zonas:todas': Detalle de todos los distritos
+            'historico:completo': Historial completo de SPI, predicciones y zonas
+            'modelo:mejor': Predicciones de la ranura `mejor`
+            alertas: Recibir alertas SMS/WhatsApp
+            api: Gestionar API keys
+            'reportes:pdf': Reportes PDF
+            'datos:cargar': Cargar datos, regenerar predicciones y mapa
+            'modelos:gestionar': Registrar y activar modelos
+            'modelos:metricas': Métricas de modelos
+            'negocio:ver': Ingresos, suscriptores y pagos
+            'enso:gestionar': Registrar el estado ENSO
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Clave `qk_…` del plan Empresa (se guarda solo su SHA-256).
+    cookieRefresh:
+      type: apiKey
+      in: cookie
+      name: qhawai_refresh
+      description: Refresh token opaco (HttpOnly, Secure, SameSite=Strict, Path=/auth)
+
+  parameters:
+    EstacionId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    IdUuid:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    UbigeoDistrito:
+      name: ubigeo
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/UbigeoDistrito' }
+    Escala:
+      name: escala
+      in: query
+      schema: { type: integer, enum: [3, 6], default: 3 }
+    FechaObjetivo:
+      name: fecha
+      in: query
+      description: Mes objetivo (t+1). Si se omite, el más reciente disponible.
+      schema: { $ref: '#/components/schemas/Mes' }
+    Pagina:
+      name: pagina
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      schema: { type: string }
+    XSignature:
+      name: x-signature
+      in: header
+      required: true
+      schema: { type: string, examples: ['ts=1704908010,v1=618c85345248dd820d5fd456117c2ab2ef8eda45a0282ff693eac24131a5e839'] }
+    XRequestId:
+      name: x-request-id
+      in: header
+      required: true
+      schema: { type: string }
+    DataId:
+      name: data.id
+      in: query
+      required: true
+      schema: { type: string }
+
+  headers:
+    CacheControlPublico:
+      description: '`public, max-age=60, s-maxage=300, stale-while-revalidate=600`'
+      schema: { type: string }
+    CacheControlMapa:
+      description: '`public, max-age=300, s-maxage=3600, stale-while-revalidate=600`'
+      schema: { type: string }
+    CacheControlCatalogo:
+      description: '`public, max-age=3600, s-maxage=86400`'
+      schema: { type: string }
+    CacheControlPrivado:
+      description: Siempre `private, no-store`
+      schema: { type: string, const: 'private, no-store' }
+    ETag:
+      description: ETag débil = SHA-256 del cuerpo
+      schema: { type: string }
+    SetCookieRefresh:
+      description: '`qhawai_refresh=…; HttpOnly; Secure; SameSite=Strict; Path=/auth; Max-Age=2592000`'
+      schema: { type: string }
+
+  responses:
+    Aceptado:
+      description: Solicitud aceptada (respuesta idéntica en todos los casos)
+    NoModificado:
+      description: El recurso no cambió desde el ETag indicado
+    NoEncontrado:
+      description: Recurso inexistente
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    Invalido:
+      description: Parámetros o cuerpo inválidos
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    NoAutenticado:
+      description: Sin credenciales, token inválido o expirado, o credenciales incorrectas
+      headers:
+        WWW-Authenticate:
+          schema: { type: string }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    Prohibido:
+      description: Falta un scope, la zona no pertenece al usuario, el plan está inactivo o el email no está verificado
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    Conflicto:
+      description: Conflicto de estado (duplicado, ya existe una pendiente, cambio de zonas agotado…)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    DemasiadasSolicitudes:
+      description: Límite de solicitudes superado
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    DemasiadoGrande:
+      description: El archivo supera 10 MB
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    FirmaInvalida:
+      description: Firma HMAC-SHA256 inválida o `ts` fuera de la ventana de 300 s
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    ErrorModelo:
+      description: El ml-service rechazó la solicitud (features incompatibles, hash distinto, artefacto inválido)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    MLNoDisponible:
+      description: El ml-service no respondió a tiempo
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    ModeloDesincronizado:
+      description: El modelo cargado en una ranura no es el asignado en la BD
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+
+  schemas:
+    # ── Tipos básicos ──
+    Mes:
+      type: string
+      pattern: '^\d{4}-(0[1-9]|1[0-2])$'
+      examples: ['2026-04']
+    UbigeoDistrito:
+      type: string
+      pattern: '^05[0-9]{4}$'
+      examples: ['050101']
+    Sha256:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+    NombreVersion:
+      type: string
+      pattern: '^[A-Za-z0-9._-]{1,40}$'
+      examples: ['v1']
+    Ranura:
+      type: string
+      enum: [estandar, mejor]
+    CategoriaSPI:
+      type: string
+      enum: [extremadamente_humedo, muy_humedo, moderadamente_humedo, normal, sequia_moderada, sequia_severa, sequia_extrema]
+    NivelRiesgo:
+      type: string
+      enum: [bajo, vigilancia, alerta]
+    Confianza:
+      type: string
+      enum: [alta, media, baja]
+    CondicionENSO:
+      type: string
+      enum: [neutral, nino_debil, nino_moderado, nino_fuerte]
+    Rol:
+      type: string
+      enum: [owner, agricultor, empresa]
+    CodigoPlan:
+      type: string
+      enum: [gratis, agri_basico, agri_pro, empresa]
+    EstadoSuscripcion:
+      type: string
+      enum: [pendiente, activa, vencida, cancelada]
+    EstadoPago:
+      type: string
+      enum: [pendiente, aprobado, rechazado, cancelado, reembolsado]
+    Geometria:
+      type: object
+      description: Geometría GeoJSON (Point, Polygon o MultiPolygon) en EPSG:4326
+      required: [type, coordinates]
+      properties:
+        type: { type: string, enum: [Point, Polygon, MultiPolygon] }
+        coordinates: { type: array }
+
+    Salud:
+      type: object
+      required: [estado]
+      properties:
+        estado: { type: string, enum: [ok, degradado, caido] }
+        dependencias:
+          type: object
+          additionalProperties: { type: string, enum: [ok, caido, desincronizado] }
+          examples: [{ postgres: ok, redis: ok, ml_estandar: ok, ml_mejor: desincronizado }]
+
+    # ── Riesgo y ENSO ──
+    InfoENSO:
+      type: object
+      required: [condicion, factor]
+      properties:
+        condicion: { $ref: '#/components/schemas/CondicionENSO' }
+        mes:
+          oneOf:
+            - $ref: '#/components/schemas/Mes'
+            - type: 'null'
+        factor: { type: number, minimum: 1, maximum: 2 }
+    Riesgo:
+      type: object
+      required: [probabilidad_modelo, riesgo_ajustado, ajuste_enso_aplicado, nivel_riesgo]
+      properties:
+        probabilidad_modelo: { type: number, minimum: 0, maximum: 1 }
+        riesgo_ajustado: { type: number, minimum: 0, maximum: 1 }
+        ajuste_enso_aplicado: { type: boolean }
+        enso: { $ref: '#/components/schemas/InfoENSO' }
+        nivel_riesgo: { $ref: '#/components/schemas/NivelRiesgo' }
+    EstadoENSO:
+      type: object
+      required: [mes, condicion, fuente]
+      properties:
+        mes: { $ref: '#/components/schemas/Mes' }
+        condicion: { $ref: '#/components/schemas/CondicionENSO' }
+        valor_icen: { type: ['number', 'null'] }
+        fuente: { type: string, examples: ['ICEN - ENFEN'] }
+        comunicado: { type: ['string', 'null'] }
+        url_fuente: { type: ['string', 'null'], format: uri }
+        actualizado_en: { type: string, format: date-time }
+    EstadoENSOEntrada:
+      type: object
+      required: [condicion]
+      properties:
+        condicion: { $ref: '#/components/schemas/CondicionENSO' }
+        valor_icen: { type: ['number', 'null'], minimum: -5, maximum: 5 }
+        fuente: { type: string, maxLength: 60, default: 'ICEN - ENFEN' }
+        comunicado: { type: ['string', 'null'], maxLength: 40 }
+        url_fuente: { type: ['string', 'null'], format: uri, pattern: '^https://' }
+    ResultadoRecalculoENSO:
+      type: object
+      required: [mes, predicciones_actualizadas, fechas_recalculadas]
+      properties:
+        mes: { $ref: '#/components/schemas/Mes' }
+        predicciones_actualizadas: { type: integer }
+        alertas_cambiadas: { type: integer }
+        fechas_recalculadas:
+          type: array
+          items: { $ref: '#/components/schemas/Mes' }
+
+    # ── Estaciones, SPI y predicciones ──
+    PuntoSPI:
+      type: object
+      required: [fecha, valor, categoria]
+      properties:
+        fecha: { $ref: '#/components/schemas/Mes' }
+        valor: { type: number, minimum: -3.5, maximum: 3.5 }
+        categoria: { $ref: '#/components/schemas/CategoriaSPI' }
+    SerieSPI:
+      type: object
+      required: [estacion_id, escala, puntos]
+      properties:
+        estacion_id: { type: integer }
+        escala: { type: integer, enum: [3, 6] }
+        desde: { $ref: '#/components/schemas/Mes' }
+        hasta: { $ref: '#/components/schemas/Mes' }
+        puntos:
+          type: array
+          items: { $ref: '#/components/schemas/PuntoSPI' }
+    ResumenPrediccion:
+      allOf:
+        - $ref: '#/components/schemas/Riesgo'
+        - type: object
+          required: [fecha_objetivo]
+          properties:
+            fecha_objetivo: { $ref: '#/components/schemas/Mes' }
+    EstacionesGeoJSON:
+      type: object
+      required: [type, features]
+      properties:
+        type: { type: string, const: FeatureCollection }
+        features:
+          type: array
+          items: { $ref: '#/components/schemas/EstacionFeature' }
+    EstacionFeature:
+      type: object
+      required: [type, id, geometry, properties]
+      properties:
+        type: { type: string, const: Feature }
+        id: { type: integer }
+        geometry: { $ref: '#/components/schemas/Geometria' }
+        properties:
+          type: object
+          required: [codigo, nombre, provincia, distrito, altitud_m]
+          properties:
+            codigo: { type: string }
+            nombre: { type: string }
+            provincia: { type: string }
+            distrito: { type: string }
+            distrito_ubigeo: { $ref: '#/components/schemas/UbigeoDistrito' }
+            altitud_m: { type: number }
+            ultimo_spi:
+              oneOf:
+                - $ref: '#/components/schemas/PuntoSPI'
+                - type: 'null'
+            ultima_prediccion:
+              oneOf:
+                - $ref: '#/components/schemas/ResumenPrediccion'
+                - type: 'null'
+    Prediccion:
+      allOf:
+        - $ref: '#/components/schemas/Riesgo'
+        - type: object
+          required: [estacion_id, fecha_base, fecha_objetivo, es_sequia, umbral, modelo_version, ranura, creado_en]
+          properties:
+            estacion_id: { type: integer }
+            estacion_nombre: { type: string }
+            fecha_base: { $ref: '#/components/schemas/Mes' }
+            fecha_objetivo: { $ref: '#/components/schemas/Mes' }
+            es_sequia: { type: boolean, description: 'probabilidad_modelo ≥ umbral (sin ajuste)' }
+            umbral: { type: number, minimum: 0, maximum: 1 }
+            modelo_version: { type: string }
+            ranura: { $ref: '#/components/schemas/Ranura' }
+            creado_en: { type: string, format: date-time }
+    PrediccionConObservado:
+      allOf:
+        - $ref: '#/components/schemas/Prediccion'
+        - type: object
+          properties:
+            observado:
+              oneOf:
+                - type: object
+                  required: [spi, es_sequia, acierto]
+                  properties:
+                    spi: { type: number }
+                    es_sequia: { type: boolean }
+                    acierto: { type: boolean }
+                - type: 'null'
+    PrediccionesDelMes:
+      type: object
+      required: [fecha_objetivo, predicciones]
+      properties:
+        fecha_objetivo:
+          oneOf:
+            - $ref: '#/components/schemas/Mes'
+            - type: 'null'
+        ranura: { $ref: '#/components/schemas/Ranura' }
+        modelo_version: { type: ['string', 'null'] }
+        enso: { $ref: '#/components/schemas/InfoENSO' }
+        predicciones:
+          type: array
+          items: { $ref: '#/components/schemas/Prediccion' }
+    HistorialPredicciones:
+      type: object
+      required: [estacion_id, ranura, predicciones]
+      properties:
+        estacion_id: { type: integer }
+        ranura: { $ref: '#/components/schemas/Ranura' }
+        predicciones:
+          type: array
+          items: { $ref: '#/components/schemas/PrediccionConObservado' }
+
+    # ── Mapa y zonas ──
+    MetadatosCapa:
+      type: object
+      required: [estado, ranura, metodo, generado_en]
+      properties:
+        estado: { type: string, enum: [ok, insuficiente, sin_datos] }
+        fecha_objetivo:
+          oneOf:
+            - $ref: '#/components/schemas/Mes'
+            - type: 'null'
+        ranura: { $ref: '#/components/schemas/Ranura' }
+        modelo_version: { type: ['string', 'null'] }
+        metodo: { type: string, examples: ['IDW p=2'] }
+        enso: { $ref: '#/components/schemas/InfoENSO' }
+        generado_en: { type: string, format: date-time }
+    ZonaRiesgo:
+      allOf:
+        - $ref: '#/components/schemas/Riesgo'
+        - type: object
+          required: [ubigeo, nombre, confianza, distancia_km]
+          properties:
+            ubigeo: { type: string, pattern: '^05[0-9]{2}([0-9]{2})?$' }
+            nombre: { type: string }
+            provincia: { type: string }
+            riesgo_max: { type: ['number', 'null'] }
+            confianza: { $ref: '#/components/schemas/Confianza' }
+            distancia_km: { type: number, description: Distancia del punto interior a la estación más cercana }
+            estacion_cercana: { type: string }
+    CapaZonas:
+      type: object
+      required: [type, features, metadatos]
+      properties:
+        type: { type: string, const: FeatureCollection }
+        metadatos: { $ref: '#/components/schemas/MetadatosCapa' }
+        features:
+          type: array
+          items:
+            type: object
+            required: [type, geometry, properties]
+            properties:
+              type: { type: string, const: Feature }
+              geometry: { $ref: '#/components/schemas/Geometria' }
+              properties: { $ref: '#/components/schemas/ZonaRiesgo' }
+    CeldaRiesgo:
+      type: object
+      required: [riesgo_ajustado, nivel_riesgo, confianza, distancia_km]
+      properties:
+        riesgo_ajustado: { type: number, minimum: 0, maximum: 1 }
+        probabilidad_modelo: { type: number, minimum: 0, maximum: 1 }
+        nivel_riesgo: { $ref: '#/components/schemas/NivelRiesgo' }
+        confianza: { $ref: '#/components/schemas/Confianza' }
+        distancia_km: { type: number }
+        estacion_cercana: { type: string }
+    GrillaGeoJSON:
+      type: object
+      required: [type, features, metadatos]
+      properties:
+        type: { type: string, const: FeatureCollection }
+        metadatos: { $ref: '#/components/schemas/MetadatosCapa' }
+        features:
+          type: array
+          items:
+            type: object
+            required: [type, geometry, properties]
+            properties:
+              type: { type: string, const: Feature }
+              geometry: { $ref: '#/components/schemas/Geometria' }
+              properties: { $ref: '#/components/schemas/CeldaRiesgo' }
+    GrillaMatriz:
+      type: object
+      required: [metadatos, origen, paso, filas, columnas, riesgo, confianza]
+      properties:
+        metadatos: { $ref: '#/components/schemas/MetadatosCapa' }
+        origen:
+          type: array
+          description: '[lon, lat] de la esquina superior izquierda'
+          minItems: 2
+          maxItems: 2
+          items: { type: number }
+        paso: { type: number, examples: [0.05] }
+        filas: { type: integer }
+        columnas: { type: integer }
+        riesgo:
+          type: array
+          description: filas × columnas, por filas; `null` fuera del departamento
+          items: { type: ['number', 'null'] }
+        confianza:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/Confianza'
+              - type: 'null'
+    ZonaCatalogo:
+      type: object
+      required: [ubigeo, nombre, provincia_ubigeo, provincia]
+      properties:
+        ubigeo: { $ref: '#/components/schemas/UbigeoDistrito' }
+        nombre: { type: string }
+        provincia_ubigeo: { type: string, pattern: '^05[0-9]{2}$' }
+        provincia: { type: string }
+    EstacionCercana:
+      type: object
+      required: [estacion_id, nombre, distancia_km]
+      properties:
+        estacion_id: { type: integer }
+        nombre: { type: string }
+        distancia_km: { type: number }
+        prediccion:
+          oneOf:
+            - $ref: '#/components/schemas/ResumenPrediccion'
+            - type: 'null'
+    DetalleZona:
+      type: object
+      required: [zona, ranura, estaciones_cercanas]
+      properties:
+        zona: { $ref: '#/components/schemas/ZonaRiesgo' }
+        fecha_objetivo: { $ref: '#/components/schemas/Mes' }
+        ranura: { $ref: '#/components/schemas/Ranura' }
+        estaciones_cercanas:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/EstacionCercana' }
+    HistorialZona:
+      type: object
+      required: [ubigeo, ranura, puntos]
+      properties:
+        ubigeo: { $ref: '#/components/schemas/UbigeoDistrito' }
+        ranura: { $ref: '#/components/schemas/Ranura' }
+        puntos:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/Riesgo'
+              - type: object
+                required: [fecha_objetivo, confianza]
+                properties:
+                  fecha_objetivo: { $ref: '#/components/schemas/Mes' }
+                  confianza: { $ref: '#/components/schemas/Confianza' }
+
+    # ── Cuenta ──
+    Registro:
+      type: object
+      required: [email, password, nombre, rol]
+      properties:
+        email: { type: string, format: email, maxLength: 160 }
+        password: { type: string, format: password, minLength: 12, maxLength: 128 }
+        nombre: { type: string, minLength: 1, maxLength: 120 }
+        rol: { type: string, enum: [agricultor, empresa] }
+    Token:
+      type: object
+      required: [access_token, token_type, expires_in, scope]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, const: bearer }
+        expires_in: { type: integer, examples: [900] }
+        scope: { type: string, examples: ['cuenta zonas:propias historico:completo alertas'] }
+    Perfil:
+      type: object
+      required: [id, email, nombre, rol, email_verificado, plan, scopes, zonas]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        nombre: { type: string }
+        rol: { $ref: '#/components/schemas/Rol' }
+        telefono: { type: ['string', 'null'] }
+        canal_alertas: { type: string, enum: [sms, whatsapp] }
+        email_verificado: { type: boolean }
+        plan: { $ref: '#/components/schemas/CodigoPlan' }
+        scopes:
+          type: array
+          items: { type: string }
+        zonas:
+          type: array
+          description: Ubigeos permitidos o `["*"]`
+          items: { type: string }
+    PerfilActualizacion:
+      type: object
+      minProperties: 1
+      properties:
+        nombre: { type: string, minLength: 1, maxLength: 120 }
+        telefono: { type: ['string', 'null'], pattern: '^\+[1-9][0-9]{7,14}$' }
+        canal_alertas: { type: string, enum: [sms, whatsapp] }
+    ApiKey:
+      type: object
+      required: [id, nombre, prefijo, creada_en]
+      properties:
+        id: { type: string, format: uuid }
+        nombre: { type: string }
+        prefijo: { type: string, examples: ['qk_ab12cd'] }
+        creada_en: { type: string, format: date-time }
+        ultimo_uso_en: { type: ['string', 'null'], format: date-time }
+        expira_en: { type: ['string', 'null'], format: date-time }
+        revocada_en: { type: ['string', 'null'], format: date-time }
+    ApiKeyCreada:
+      allOf:
+        - $ref: '#/components/schemas/ApiKey'
+        - type: object
+          required: [clave]
+          properties:
+            clave: { type: string, description: Se muestra solo esta vez }
+
+    # ── Planes, suscripciones, pagos ──
+    Plan:
+      type: object
+      required: [codigo, nombre, precio_centimos, moneda, periodo_dias, roles_permitidos, capacidades, limite_rpm]
+      properties:
+        codigo: { $ref: '#/components/schemas/CodigoPlan' }
+        nombre: { type: string }
+        precio_centimos: { type: integer, minimum: 0, examples: [1500] }
+        moneda: { type: string, const: PEN }
+        periodo_dias: { type: integer, examples: [30] }
+        roles_permitidos:
+          type: array
+          items: { type: string, enum: [agricultor, empresa] }
+        max_zonas: { type: ['integer', 'null'] }
+        capacidades:
+          type: array
+          items:
+            type: string
+            enum: [zonas_propias, zonas_todas, historico_completo, modelo_mejor, alertas_sms, alertas_whatsapp, api_acceso, reportes_pdf]
+        limite_rpm: { type: integer }
+        limite_diario_api: { type: ['integer', 'null'] }
+    SolicitudSuscripcion:
+      type: object
+      required: [plan]
+      properties:
+        plan: { type: string, enum: [agri_basico, agri_pro, empresa] }
+        zonas:
+          type: array
+          description: Obligatorio para los planes de agricultor (1 zona); se ignora en Empresa
+          items: { $ref: '#/components/schemas/UbigeoDistrito' }
+    Suscripcion:
+      type: object
+      required: [id, plan, estado, zonas, creada_en]
+      properties:
+        id: { type: string, format: uuid }
+        plan: { $ref: '#/components/schemas/CodigoPlan' }
+        estado: { $ref: '#/components/schemas/EstadoSuscripcion' }
+        inicio_en: { type: ['string', 'null'], format: date-time }
+        fin_en: { type: ['string', 'null'], format: date-time }
+        zonas:
+          type: array
+          items: { type: string }
+        puede_cambiar_zonas: { type: boolean }
+        creada_en: { type: string, format: date-time }
+    SuscripcionAdmin:
+      allOf:
+        - $ref: '#/components/schemas/Suscripcion'
+        - type: object
+          properties:
+            usuario_email_enmascarado: { type: string, examples: ['g***@unsch.edu.pe'] }
+    Checkout:
+      type: object
+      required: [suscripcion, pago_id, checkout_url]
+      properties:
+        suscripcion: { $ref: '#/components/schemas/Suscripcion' }
+        pago_id: { type: string, format: uuid }
+        checkout_url: { type: string, format: uri }
+    Pago:
+      type: object
+      required: [id, suscripcion_id, proveedor, monto_centimos, moneda, estado, creado_en]
+      properties:
+        id: { type: string, format: uuid }
+        suscripcion_id: { type: string, format: uuid }
+        proveedor: { type: string, enum: [mercadopago, fake] }
+        monto_centimos: { type: integer }
+        moneda: { type: string, const: PEN }
+        estado: { $ref: '#/components/schemas/EstadoPago' }
+        detalle_estado: { type: ['string', 'null'] }
+        creado_en: { type: string, format: date-time }
+        actualizado_en: { type: string, format: date-time }
+    Notificacion:
+      type: object
+      required: [id, canal, plantilla, estado, creada_en]
+      properties:
+        id: { type: integer }
+        canal: { type: string, enum: [email, sms, whatsapp] }
+        plantilla: { type: string, examples: [alerta_zona] }
+        referencia:
+          type: object
+          properties:
+            ubigeo: { type: string }
+            fecha_objetivo: { $ref: '#/components/schemas/Mes' }
+            nivel: { $ref: '#/components/schemas/NivelRiesgo' }
+        estado: { type: string, enum: [enviada, fallida] }
+        error: { type: ['string', 'null'] }
+        creada_en: { type: string, format: date-time }
+
+    # ── Admin: carga y predicciones ──
+    FilaRechazada:
+      type: object
+      required: [fila, motivo]
+      properties:
+        fila: { type: integer }
+        motivo: { type: string }
+    ResumenCarga:
+      type: object
+      required: [carga_id, sha256, filas_leidas, filas_insertadas, filas_actualizadas, filas_rechazadas, valores_nulos, rechazos, meses_recalculados, meses_nulos, estaciones_afectadas, estaciones_recalibradas, predicciones]
+      properties:
+        carga_id: { type: integer }
+        sha256: { $ref: '#/components/schemas/Sha256' }
+        filas_leidas: { type: integer }
+        filas_insertadas: { type: integer }
+        filas_actualizadas: { type: integer }
+        filas_rechazadas: { type: integer }
+        valores_nulos: { type: integer }
+        rechazos:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/FilaRechazada' }
+        meses_recalculados: { type: integer }
+        meses_nulos: { type: integer }
+        estaciones_afectadas:
+          type: array
+          items: { type: integer }
+        estaciones_recalibradas:
+          type: array
+          items: { type: integer }
+        predicciones: { type: string, enum: [generadas, pendientes] }
+    ResultadoGeneracion:
+      type: object
+      required: [por_ranura]
+      properties:
+        por_ranura:
+          type: array
+          items:
+            type: object
+            required: [ranura, modelo_version, generadas, omitidas]
+            properties:
+              ranura: { $ref: '#/components/schemas/Ranura' }
+              modelo_version: { type: string }
+              generadas: { type: integer }
+              omitidas:
+                type: array
+                items:
+                  type: object
+                  required: [estacion_id, motivo]
+                  properties:
+                    estacion_id: { type: integer }
+                    motivo: { type: string }
+        mapa: { $ref: '#/components/schemas/ResultadoPrecalculo' }
+    ResultadoPrecalculo:
+      type: object
+      required: [fechas, capas]
+      properties:
+        fechas:
+          type: array
+          items: { $ref: '#/components/schemas/Mes' }
+        capas: { type: integer }
+        notificaciones_enviadas: { type: integer }
+        duracion_ms: { type: integer }
+
+    # ── Admin: modelos ──
+    FeatureModelo:
+      type: object
+      required: [columna, canonico]
+      properties:
+        columna: { type: string }
+        canonico: { type: string }
+    RegistroModelo:
+      type: object
+      required: [version, sha256_artefacto, sha256_metadatos]
+      properties:
+        version: { $ref: '#/components/schemas/NombreVersion' }
+        sha256_artefacto: { $ref: '#/components/schemas/Sha256' }
+        sha256_metadatos: { $ref: '#/components/schemas/Sha256' }
+    ModeloVersion:
+      type: object
+      required: [version, sha256_artefacto, sha256_metadatos, estado, ranuras, registrado_en]
+      properties:
+        version: { $ref: '#/components/schemas/NombreVersion' }
+        sha256_artefacto: { $ref: '#/components/schemas/Sha256' }
+        sha256_metadatos: { $ref: '#/components/schemas/Sha256' }
+        estado: { type: string, enum: [registrado, en_uso, retirado] }
+        ranuras:
+          type: array
+          items: { $ref: '#/components/schemas/Ranura' }
+        algoritmo: { type: ['string', 'null'] }
+        features:
+          oneOf:
+            - type: array
+              items: { $ref: '#/components/schemas/FeatureModelo' }
+            - type: 'null'
+        umbral: { type: ['number', 'null'] }
+        metricas:
+          oneOf:
+            - type: object
+              additionalProperties: { type: number }
+            - type: 'null'
+        registrado_en: { type: string, format: date-time }
+    InfoModelo:
+      type: object
+      required: [version, algoritmo, features, umbral, sha256_artefacto, sha256_metadatos, cargado_en]
+      properties:
+        version: { type: string }
+        algoritmo: { type: string }
+        sklearn_version: { type: string }
+        features:
+          type: array
+          items: { $ref: '#/components/schemas/FeatureModelo' }
+        umbral: { type: number }
+        metricas:
+          type: object
+          additionalProperties: { type: number }
+        sha256_artefacto: { $ref: '#/components/schemas/Sha256' }
+        sha256_metadatos: { $ref: '#/components/schemas/Sha256' }
+        cargado_en: { type: string, format: date-time }
+    EstadoRanura:
+      type: object
+      required: [ranura, sincronizado]
+      properties:
+        ranura: { $ref: '#/components/schemas/Ranura' }
+        asignada: { type: ['string', 'null'], description: Versión asignada en la BD }
+        cargado:
+          oneOf:
+            - $ref: '#/components/schemas/InfoModelo'
+            - type: 'null'
+        sincronizado: { type: boolean }
+        error: { type: ['string', 'null'] }
+    MetricasClasificacion:
+      type: object
+      required: [n]
+      properties:
+        n: { type: integer }
+        vp: { type: integer }
+        fp: { type: integer }
+        vn: { type: integer }
+        fn: { type: integer }
+        precision: { type: ['number', 'null'] }
+        recall: { type: ['number', 'null'] }
+        f1: { type: ['number', 'null'] }
+        exactitud: { type: ['number', 'null'] }
+        brier: { type: ['number', 'null'] }
+        roc_auc: { type: ['number', 'null'] }
+    MetricasModelos:
+      type: object
+      required: [versiones]
+      properties:
+        versiones:
+          type: array
+          items:
+            type: object
+            required: [version, offline, operacion, operacion_ajustada]
+            properties:
+              version: { type: string }
+              ranuras:
+                type: array
+                items: { $ref: '#/components/schemas/Ranura' }
+              offline:
+                type: object
+                additionalProperties: { type: number }
+              operacion: { $ref: '#/components/schemas/MetricasClasificacion' }
+              operacion_ajustada: { $ref: '#/components/schemas/MetricasClasificacion' }
+              por_estacion:
+                type: object
+                additionalProperties: { $ref: '#/components/schemas/MetricasClasificacion' }
+
+    # ── Admin: negocio ──
+    MetricasNegocio:
+      type: object
+      required: [suscriptores_activos, mrr_centimos, meses]
+      properties:
+        suscriptores_activos:
+          type: object
+          additionalProperties: { type: integer }
+          examples: [{ agri_basico: 40, agri_pro: 12, empresa: 2 }]
+        mrr_centimos: { type: integer }
+        meses:
+          type: array
+          items:
+            type: object
+            required: [mes, ingresos_centimos, altas, renovaciones, vencidas, cancelaciones]
+            properties:
+              mes: { $ref: '#/components/schemas/Mes' }
+              ingresos_centimos: { type: integer }
+              altas: { type: integer }
+              renovaciones: { type: integer }
+              vencidas: { type: integer }
+              cancelaciones: { type: integer }
+              churn: { type: ['number', 'null'] }
+              conversion_pago: { type: ['number', 'null'] }
+
+    Problema:
+      type: object
+      description: RFC 9457 Problem Details
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri-reference, examples: ['/errores/zona-no-permitida'] }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errores:
+          type: array
+          items:
+            type: object
+            properties:
+              campo: { type: string }
+              mensaje: { type: string }

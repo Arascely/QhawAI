@@ -1,0 +1,149 @@
+# 04 — Decisiones de arquitectura (ADR) y supuestos
+
+Estado: **Aceptada** (confirmada por el equipo) o **Propuesta** (pendiente de confirmación).
+
+## ADR-01 Arquitectura hexagonal por servicio — Aceptada
+- Cada servicio: `dominio/` (entidades, VO, servicios de dominio), `aplicacion/` (casos de uso +
+  puertos), `adaptadores/entrada` (FastAPI, lector CSV) y `adaptadores/salida` (SQLAlchemy, Redis,
+  httpx, scipy, joblib). Las dependencias se conectan en `contenedor.py`.
+- Puertos del backend: `PredictorPort`, `EstacionRepository`, `SerieRepository`,
+  `PrediccionRepository`, `CachePort` (definidos en el enunciado) y además `MedicionRepository`,
+  `ModeloRepository`, `CargaRepository`, `UsuarioRepository`, `DistribucionPort`, `HasherPort`,
+  `ServicioTokens` y `UnidadDeTrabajo` (necesarios para RF-08..RF-18 y SEG).
+- Puertos de los módulos M1–M7: `RefreshTokenRepository`, `ApiKeyRepository`,
+  `VerificacionRepository`, `PlanRepository`, `SuscripcionRepository`, `PagoRepository`,
+  `EventoWebhookRepository`, `NotificacionRepository`, `EnsoRepository`, `GeografiaRepository`,
+  `RiesgoZonaRepository`, `CapaMapaRepository`, `PagoPort`, `NotificacionPort`, `CdnPort`,
+  `ReportePort`, `LimitadorPort`, `BloqueoPort`, `RelojPort`, `GeneradorSecretos`.
+
+## ADR-02 Dos servicios: backend + ml-service — Aceptada
+La inferencia tiene su propio ciclo de vida; el modelo se cambia sin redeploy del backend.
+
+## ADR-03 Predicciones precalculadas — Aceptada
+Se generan al cargar datos, al activar un modelo o bajo demanda, y se guardan en la BD.
+`GET /predicciones` solo lee de Redis/PostgreSQL y **nunca llama al ml-service**.
+
+## ADR-04 Datos diarios y agregación por días válidos — Aceptada
+- Se guarda el dato **diario** crudo (`medicion_diaria`) y se deriva el mensual. Así una carga
+  parcial (días 1–15 y luego 16–31) produce el total correcto, y la regla de completitud puede
+  cambiar y recalcularse sin volver a pedir archivos.
+- `S/D` y `-888` → nulo. La completitud se mide sobre los días del calendario, no sobre filas.
+
+## ADR-05 SPI-3 y SPI-6 con calibración fija 1993–2014 — Aceptada
+- Parámetros gamma + probabilidad de ceros por estación × escala × mes calendario, ajustados
+  **solo** con 1993–2014 y guardados en `parametro_spi`. Los datos nuevos (2015+) se
+  transforman con esos parámetros, igual que en el entrenamiento (evita *data leakage*).
+- Solo se recalibra si cambian datos dentro de las ventanas del periodo de calibración.
+
+## ADR-06 Artefacto del modelo — Aceptada
+- `models/{version}.pkl`: `Pipeline` completo (escalador + clasificador) guardado con `joblib`.
+- `models/{version}.json`: **obligatorio**, con `features` (orden y nombres de entrenamiento +
+  nombre canónico), `umbral` (elegido en validación), `sklearn_version`, `metricas`.
+- Modelo final: regresión logística (F1 0,63; ROC-AUC 0,91). Alternativas intercambiables:
+  árbol de decisión y MLP. Sin PCA.
+- El ml-service arma un `DataFrame` con las columnas del JSON en su orden y llama a
+  `predict_proba(X)[:, idx_clase_positiva]`.
+- Si la versión `major.minor` de scikit-learn del JSON difiere de la instalada → 422 (los pickles
+  no son portables entre versiones).
+
+## ADR-07 Verificación de integridad del modelo por SHA-256 — Aceptada
+- **Problema:** `joblib.load` ejecuta código arbitrario si el archivo fue manipulado. Un hash
+  guardado *junto al* `.pkl` no protege, porque quien cambia uno puede cambiar el otro.
+- **Decisión:** el hash de confianza vive en la **BD** (`modelo_version`), registrado por el admin
+  autenticado (CU-08). El backend lo envía en `/model/reload`; el ml-service verifica antes de
+  deserializar. Al arrancar, el ml-service usa `MODELO_VERSION` + `MODELO_SHA256` +
+  `MODELO_METADATOS_SHA256` del entorno; si no coinciden, arranca en estado `sin_modelo`.
+- **Consecuencia:** se añade el flujo registrar → activar (`POST /admin/modelos`,
+  `POST /admin/modelos/{version}/activar`). `GET /health/ready` del backend informa `degradado`
+  si la versión cargada en el ml-service no coincide con la activa en BD.
+
+## ADR-08 Caché en dos niveles: Redis + CDN — Aceptada
+*Cache-aside* en los casos de uso (vía `CachePort`) e invalidación por prefijo tras escrituras.
+Cabeceras `Cache-Control: public, max-age=60, s-maxage=300` + `ETag`. El CDN puede servir datos
+hasta 5 min tras una carga; aceptable con datos mensuales.
+
+## ADR-09 Autenticación y RBAC con scopes — Aceptada (actualizada)
+JWT **HS256** de 15 min con los claims `rol`, `scope`, `plan` y `zonas`; **refresh token opaco** con
+rotación y detección de reuso (cookie `HttpOnly`). Contraseñas con **Argon2id**. Scopes validados con
+`Security(..., scopes=[...])` de FastAPI. Detalle en [M1](modulos/M1-usuarios-roles.md).
+
+## ADR-10 Comunicación backend → ml-service — Propuesta
+HTTP/JSON con `httpx`, timeout 5 s, 2 reintentos con backoff, solo en operaciones admin.
+`X-Token-Interno` compartido para `/model/reload`.
+
+## ADR-11 Pruebas de integración con testcontainers — Propuesta
+`testcontainers-python` con `postgis/postgis:16-3.4` y `redis:7` (fijadas por digest). Funciona
+igual en GitHub Actions.
+
+## ADR-12 Capacidades del plan como scopes del JWT — Propuesta
+- **Decisión:** al emitir el token, el plan activo se traduce en scopes y en el claim `zonas`. Las
+  rutas solo comprueban scopes (sin consultar la BD en cada solicitud).
+- **Consecuencia:** un cambio de plan tarda como máximo 15 min en reflejarse (hasta el siguiente
+  refresh); al activarse un plan se envía `X-Permisos-Cambiaron` para que el cliente refresque antes.
+
+## ADR-13 Una URL = una sola variante de respuesta — Propuesta
+- **Contexto:** Cloudflare no separa la caché por `Authorization` (ignora `Vary` salvo para `Accept-Encoding`).
+- **Decisión:** toda ruta cacheable devuelve lo mismo a todos (modelo `estandar`, sin detalle
+  distrital). Lo que depende del plan va en rutas autenticadas con `private, no-store`.
+- **Consecuencia:** hay rutas separadas, p. ej. `/estaciones/{id}/spi` (12 meses, pública) y
+  `/estaciones/{id}/spi/historico` (privada).
+
+## ADR-14 Ranuras de modelo con un contenedor de ml-service por ranura — Propuesta
+- **Contexto:** los planes Pro y Empresa ven el "mejor modelo", y el resto otro.
+- **Decisión:** dos contenedores de la misma imagen (`ml-estandar`, `ml-mejor`), cada uno con un solo
+  modelo; un `PredictorPort` por ranura. El contrato del ml-service **no cambia**.
+- **Alternativa:** un único ml-service con varios modelos y `version` en `/predict`. Se descarta por
+  ahora porque cambia el contrato y mezcla los ciclos de vida.
+
+## ADR-15 Pagos simulados con webhook verificado y confirmación por API — Aceptada
+`PagoPort` (`FakePago` por defecto, `MercadoPagoSandbox` opcional). Firma HMAC-SHA256 + ventana de
+300 s; el estado se confirma siempre con `GET /v1/payments/{id}`; idempotencia en cuatro niveles (M3 §3).
+
+## ADR-16 El Niño como regla de negocio posterior al modelo — Aceptada
+No se reentrena: `riesgo_ajustado = min(1, p × factor)`. Se guardan ambos valores. `es_sequia` sigue
+siendo la salida pura del modelo; los niveles, alertas y mapas usan `riesgo_ajustado` (M4).
+
+## ADR-17 Mapa precalculado con IDW en Python puro — Propuesta
+- Grilla fija (0,05°) y distancias precalculadas; el IDW se calcula en el dominio (testeable sin
+  PostGIS). PostGIS se usa solo para la geometría (carga, recorte, `ST_AsGeoJSON` al precalcular).
+- Las respuestas son snapshots JSON con ETag sha256 en Redis y en `capa_mapa`, sin cálculo en línea.
+
+## ADR-18 Worker separado para jobs — Propuesta
+El mismo código del backend con el comando `qhawai worker` (APScheduler) y advisory locks de
+PostgreSQL. Así los jobs no corren dentro de los procesos web ni se duplican si hay varias réplicas.
+
+## ADR-19 Origen detrás de Cloudflare Tunnel — Propuesta
+`cloudflared` mantiene una conexión saliente: no se abren puertos ni hace falta IP pública ni gestionar
+certificados en el origen. Alternativa: Origin CA + Caddy + firewall abierto solo a Cloudflare.
+
+## ADR-20 Notificaciones simuladas — Aceptada
+`NotificacionPort` con un adaptador de consola (log enmascarado) y otro en memoria para las pruebas.
+El email de verificación, los avisos de vencimiento y las alertas SMS/WhatsApp pasan por el mismo puerto.
+
+---
+
+## Supuestos y preguntas abiertas
+
+| # | Pregunta | Estado / supuesto actual |
+|---|---|---|
+| S-1 | Features del modelo | ✅ Confirmado (03 §5). |
+| S-2 | Datos de entrada | ✅ Precipitación diaria cruda. |
+| S-3 | Formato CSV SENAMHI | ⏳ Provisional (03 §4) hasta recibir filas reales. |
+| S-4 | Predicciones precalculadas | ✅ Confirmado. |
+| S-5 | Umbrales | ✅ Umbral desde el JSON del modelo; corte de alerta 0,7 configurable. |
+| S-6 | Periodo de calibración SPI | ✅ 1993–2014, parámetros persistidos. |
+| S-7 | Método exacto de SPI del notebook: ¿`scipy.stats.gamma.fit` (MLE) o aproximación de Thom, o librería `climate-indices` / `spei`? ¿`q` calculado sobre la ventana o sobre el mes? | ⏳ Supuesto: MLE con `scipy`, `q` por mes calendario. **Debe coincidir** con el entrenamiento. |
+| S-8 | `mes_sin` / `mes_cos`: ¿mes de t (último observado) o de t+1 (objetivo)? ¿`2π·mes/12`? | ⏳ Supuesto: mes de t, `2π·mes/12`. |
+| S-9 | Regla de completitud mensual: ¿qué fracción mínima de días válidos usaste? ¿Suma simple de días válidos o escalada a mes completo? | ⏳ Supuesto: ≥ 90 % y suma simple. |
+| S-10 | Lista de las 12 estaciones: código SENAMHI, nombre, provincia, distrito, lat, lon, altitud. | ⏳ Pendiente. |
+| S-11 | Versión de scikit-learn con la que se entrenó. | ⏳ Pendiente (se fija igual en el ml-service). |
+| D-1 | ¿Qué modelo va en la ranura `estandar` (árbol o MLP) y cuál en `mejor` (regresión logística)? ¿Se aprueba un contenedor por ranura (ADR-14)? | ⏳ Supuesto: árbol en `estandar`, LR en `mejor`, dos contenedores. |
+| D-2 | ¿Basta con que el visitante vea **provincias + grilla** con el modelo estándar (y probabilidades numéricas por estación)? | ⏳ Supuesto: sí. |
+| D-3 | ¿Básico y Pro incluyen el historial completo **de sus zonas**? | ⏳ Supuesto: sí. |
+| D-4 | ¿Empresa recibe alertas (email, webhook)? | ⏳ Supuesto: no; solo API y PDF. |
+| D-5 | ¿El nivel y las alertas se calculan con `riesgo_ajustado` mientras `es_sequia` sigue siendo la salida pura del modelo? | ⏳ Supuesto: sí (ADR-16). |
+| D-6 | ¿El factor ENSO es único (1,15) o distinto por intensidad? ¿Se incluyen La Niña y "El Niño extraordinario" del ENFEN? | ⏳ Supuesto: 1,15 único, configurable por intensidad; solo los 4 estados pedidos. |
+| D-7 | Origen: ¿dónde corre el backend (VPS, servidor de la universidad, PC) y se aprueba Cloudflare Tunnel? | ⏳ Supuesto: Tunnel. |
+| D-8 | Dominio del prototipo. | ⏳ Pendiente (lo confirma el usuario). |
+| D-9 | Límites distritales: ¿qué archivo exacto de GEO GPS Perú / INEI (año de corte)? | ⏳ Pendiente; se registra la URL y el SHA-256. |
+| D-10 | Radios de confianza (15 / 35 km) y resolución de la grilla (0,05°). | ⏳ Supuesto: esos valores, configurables. |
