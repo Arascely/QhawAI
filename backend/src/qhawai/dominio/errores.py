@@ -71,3 +71,10 @@ class ErrorServicioExterno(ErrorDominio):
 
     codigo = "error-servicio-externo"
     estado_http = 502
+
+
+class DemasiadoGrande(ErrorDominio):
+    """El contenido supera el tamaño permitido."""
+
+    codigo = "demasiado-grande"
+    estado_http = 413
