@@ -144,6 +144,16 @@ En lugar de un perfil `dev` con puertos, `docker-compose.yml` publica `backend` 
 `postgres` (5432) únicamente en `127.0.0.1`. Así el mismo archivo sirve en local y en el servidor
 detrás de Cloudflare Tunnel sin exponer servicios a la red. ml-service y Redis no publican puertos.
 
+## ADR-25 La carga recalcula la serie completa de cada estación afectada — Aceptada
+En lugar de recalcular solo los meses afectados, `CargarDatos` reagrega y recalcula el SPI de
+toda la serie de cada estación tocada (≈ 400 meses: milisegundos) y la guarda en una transacción.
+Es más simple, determinista y evita errores de bordes. La recalibración sigue la regla exacta:
+solo si algún mes tocado es ≤ `CALIBRACION_HASTA` (o si no hay parámetros guardados).
+
+## ADR-26 Metadatos del modelo guardados como objeto — Aceptada
+`modelo_version.features` guarda `{"columnas": [{columna, canonico}…], "mes_ciclico": "t"}` para
+que el backend construya las features igual que en el entrenamiento (S-8) sin otra columna.
+
 ---
 
 ## Supuestos y preguntas abiertas
@@ -159,8 +169,9 @@ detrás de Cloudflare Tunnel sin exponer servicios a la red. ml-service y Redis 
 | S-7 | Método exacto de SPI del notebook | ⏳ **Implementado por defecto:** `CalculadorSPIGammaMLE` (`scipy.stats.gamma.fit`, MLE, `floc=0`) + probabilidad de ceros, calibrado solo con 1993–2014, detrás de la interfaz `CalculadorSPI` (`shared/qhawai_features/spi.py`). Test de referencia del notebook en `skip` hasta recibir valores. |
 | S-8 | `mes_sin` / `mes_cos`: mes de t o de t+1 | ⏳ **Configurable** en el JSON del modelo (`"mes_ciclico"`: `"t"` o `"t+1"`); fórmula `2π·mes/12`; por defecto `t`. |
 | S-9 | Regla de completitud mensual | ⏳ **Configurable** (`MIN_FRACCION_DIAS_VALIDOS`, `MODO_AGREGACION`); por defecto ≥ 90 % de días válidos y **escalar** al mes completo. |
-| S-10 | Lista oficial de las 12 estaciones | ⏳ Seed **provisional** en `db/seed/estaciones.csv` (códigos `PROV-xxx`, coordenadas aproximadas), fácil de reemplazar. |
+| S-10 | Lista oficial de las 12 estaciones | ⏳ **Códigos y nombres reales** (del archivo SENAMHI del equipo); latitud, longitud y altitud **aproximadas** en `db/seed/estaciones.csv`. |
 | S-11 | Versión de scikit-learn del entrenamiento | ⏳ Fijada en `SKLEARN_VERSION=1.9.1` (última 1.x estable) y en `ml-service/pyproject.toml`; el ml-service rechaza (422 `sklearn-incompatible`) un modelo cuyo JSON declare otra versión. |
+| S-12 | `-888` en la precipitación: ¿nulo o 0 (traza)? | ⚠️ **Conflicto:** se pidió nulo, pero `Modelo/QhawAI_model.py` lo convierte a 0 y suma solo días válidos (sin escalar). Configurable con `VALOR_888` (`nulo`/`cero`) y `MODO_AGREGACION` (`escalar`/`sumar`); por defecto se respetan las instrucciones (`nulo`, `escalar`). |
 | D-1 | ¿Qué modelo va en la ranura `estandar` (árbol o MLP) y cuál en `mejor` (regresión logística)? ¿Se aprueba un contenedor por ranura (ADR-14)? | ⏳ Supuesto: árbol en `estandar`, LR en `mejor`, dos contenedores. |
 | D-2 | ¿Basta con que el visitante vea **provincias + grilla** con el modelo estándar (y probabilidades numéricas por estación)? | ⏳ Supuesto: sí. |
 | D-3 | ¿Básico y Pro incluyen el historial completo **de sus zonas**? | ⏳ Supuesto: sí. |

@@ -10,7 +10,7 @@
 | 1 | Monorepo, docker-compose, `.env.example` | ✅ |
 | 2 | Migraciones Alembic + seed | ✅ |
 | 3 | Auth + RBAC | ✅ |
-| 4 | Predicciones, ajuste El Niño, mapa (GeoJSON + IDW) con caché | ⏳ |
+| 4 | Predicciones, ajuste El Niño, mapa (GeoJSON + IDW) con caché | ✅ |
 | 5 | ml-service con modelo de ejemplo y verificación SHA-256 | ⏳ |
 | 6 | Suscripciones + FakePago | ⏳ |
 | 7 | GitHub Actions + k6 | ⏳ |
@@ -18,9 +18,10 @@
 
 ## Siguiente paso exacto
 
-Bloque 4: predicciones precalculadas + ajuste El Niño + mapa. Empezar por el dominio
-(`dominio/riesgo.py`: AjusteENSO y NivelRiesgo; `dominio/mapa.py`: IDW y confianza), luego los
-casos de uso `CargarDatos`, `GenerarPredicciones`, `PrecalcularMapa` y las rutas públicas.
+Bloque 5: ml-service (`ml-service/src/qhawai_ml/`): verificador SHA-256, cargador joblib con
+validación de JSON y versión de scikit-learn, API `/predict`, `/model/info`, `/model/reload`,
+script `scripts/entrenar_ejemplo.py` (árbol y logística con datos sintéticos de `qhawai_features`)
+y en el backend el servicio de modelos (`POST /admin/modelos`, `/activar?ranura=`).
 
 ## Hecho (detalle)
 
@@ -38,8 +39,15 @@ casos de uso `CargarDatos`, `GenerarPredicciones`, `PrecalcularMapa` y las rutas
   rate limiting GCRA (memoria y Redis/Lua), problem+json, cabeceras de seguridad.
   91 pruebas backend en verde (9 de integración se omiten sin Docker).
 
+- **Bloque 4:** dominio (AjusteENSO, niveles, IDW, confianza), pipeline CSV → SPI → predicciones
+  (2 ranuras) → mapa precalculado, ENSO sin reentrenar, consultas con caché Redis + ETag,
+  rutas públicas/privadas/admin, códigos reales de las 12 estaciones. 155 pruebas en verde.
+
 ## Pendiente / limitaciones conocidas
 
 - **Pruebas de integración (PostgreSQL/PostGIS/Redis) no ejecutadas en esta máquina**: no hay
   Docker y no se permitió levantar un PostgreSQL local. Se omiten (`skip`) localmente y corren en CI.
-- Supuestos S-3, S-7…S-11 pendientes de datos reales (ver `specs/04-decisiones.md`).
+- Supuestos S-3, S-7…S-12 pendientes (ver `specs/04-decisiones.md`).
+- ⚠️ **Discrepancia con `Modelo/QhawAI_model.py`**: el script del equipo usa `-888 → 0` y suma
+  simple de días válidos; los valores por defecto acordados son `-888 → nulo` y `escalar`.
+  Para igualar el entrenamiento: `VALOR_888=cero` y `MODO_AGREGACION=sumar` en `.env`.
