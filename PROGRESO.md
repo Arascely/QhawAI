@@ -1,6 +1,6 @@
 # PROGRESO — QhawAI
 
-Última actualización: 2026-12-06 · Rama de trabajo: `feat/implementacion-base`
+Última actualización: 2026-12-06 · Rama de trabajo: `feat/implementacion-base` (sin remoto todavía)
 
 ## Bloques
 
@@ -14,13 +14,18 @@
 | 5 | ml-service con modelo de ejemplo y verificación SHA-256 | ✅ |
 | 6 | Suscripciones + FakePago | ✅ |
 | 7 | GitHub Actions + k6 | ✅ |
-| 8 | Frontend esqueleto + Playwright | ⏳ |
+| 8 | Frontend esqueleto + Playwright | ✅ |
 
 ## Siguiente paso exacto
 
-Bloque 8: `frontend/` con Vite + React + TypeScript + Leaflet: login/registro, mapa de Ayacucho
-(heatmap ↔ coroplético, leyendas de riesgo y confianza), página de planes, panel owner básico,
-y una prueba E2E con Playwright (abrir el mapa y ver colores).
+1. **Subir a GitHub y ver la CI por primera vez** (nunca se ha ejecutado):
+   `gh repo create <dueño>/qhawai --private --source . --push` y abrir un PR de
+   `feat/implementacion-base` a `main`. Luego `./scripts/configurar_proteccion.sh <dueño>/qhawai`.
+   Lo primero a revisar en la CI son las **pruebas de integración** (`backend/tests/integracion/`),
+   que solo se pudieron escribir, no ejecutar, en esta máquina.
+2. **Levantar el stack con Docker** (`docker compose up -d --build` + `qhawai demo`) y probar el
+   frontend contra la API real (`E2E_API_REAL=1 npm run e2e`).
+3. Resolver los supuestos marcados ⚠️ abajo.
 
 ## Hecho (detalle)
 
@@ -30,39 +35,63 @@ y una prueba E2E con Playwright (abrir el mapa y ver colores).
 - **Paquete compartido** `shared/qhawai_features` (52 pruebas, 99 %): agregación por días válidos,
   `CalculadorSPI` (gamma MLE), features canónicas, pipeline para el notebook.
 - **Bloque 2:** 28 tablas en `tablas.py`, migración `0001`, seed idempotente (`qhawai seed`):
-  planes, geografía provisional (Voronoi), grilla, 12 estaciones provisionales, owner desde
+  planes, geografía provisional (Voronoi), grilla, 12 estaciones, owner desde
   `ADMIN_EMAIL`/`ADMIN_PASSWORD` (`qhawai crear-owner`). Cargador oficial `db/geo/cargar_limites.sh`.
-
 - **Bloque 3:** `ServicioAuth` (registro, verificación simulada, login con límite, refresh rotado
   con detección de reuso, API keys), `requiere(scopes)`/`publica`, `/auth/*`, `/cuenta*`,
   rate limiting GCRA (memoria y Redis/Lua), problem+json, cabeceras de seguridad.
-  91 pruebas backend en verde (9 de integración se omiten sin Docker).
-
 - **Bloque 4:** dominio (AjusteENSO, niveles, IDW, confianza), pipeline CSV → SPI → predicciones
   (2 ranuras) → mapa precalculado, ENSO sin reentrenar, consultas con caché Redis + ETag,
-  rutas públicas/privadas/admin, códigos reales de las 12 estaciones. 155 pruebas en verde.
-
+  rutas públicas/privadas/admin, códigos reales de las 12 estaciones.
 - **Bloque 5:** ml-service con verificación SHA-256 previa a `joblib.load`, validación de JSON y de
   la versión de scikit-learn, carga atómica, 2 modelos de ejemplo (árbol, logística) y en el
   backend registro/activación por ranura, estado de sincronización y métricas. Contrato
-  backend ↔ ml-service probado con los modelos reales de ejemplo.
-
+  backend ↔ ml-service probado con los modelos de ejemplo.
 - **Bloque 6:** suscripciones (máquina de estados, una pendiente/activa por usuario, cambio de
   zonas, renovación, cambio de plan sin prorrateo), FakePago con webhook HMAC-SHA256 idempotente
   (FOR UPDATE), MercadoPagoSandbox con interfaz lista, job de vencimientos con advisory lock,
   alertas simuladas por zona, métricas de negocio, rate limit por plan y cuota diaria por API key.
-  206 pruebas en verde; cobertura del backend 78 % (sin contar las de integración).
-
 - **Bloque 7:** `ci.yml` (ruff, verificación de fijado, pruebas con cobertura ≥ 70 % en los tres
-  paquetes, integración con testcontainers, pip-audit, gitleaks, build + trivy), `codeql.yml`,
-  `dependabot.yml`, `carga.yml` (compose + k6) y scripts k6 de carga/estrés.
-  **La CI no se ha ejecutado todavía**: el repo no tiene remoto en GitHub.
+  paquetes, integración con testcontainers, frontend + Playwright, pip-audit, gitleaks,
+  build + trivy), `codeql.yml`, `dependabot.yml`, `carga.yml` (compose + k6) y scripts k6.
+- **Bloque 8:** frontend React + Vite + TS + Leaflet (mapa calor ↔ coroplético, leyendas de
+  riesgo y confianza, login/registro, planes con pago simulado, panel owner) y 2 pruebas
+  Playwright (API simulada).
+
+**Pruebas en esta máquina:** shared 52 ✔ (99 %), ml-service 36 ✔ (96 %), backend 206 ✔ (80 %),
+frontend 2 E2E ✔. Se omiten 19 de integración por falta de Docker.
 
 ## Pendiente / limitaciones conocidas
 
-- **Pruebas de integración (PostgreSQL/PostGIS/Redis) no ejecutadas en esta máquina**: no hay
-  Docker y no se permitió levantar un PostgreSQL local. Se omiten (`skip`) localmente y corren en CI.
-- Supuestos S-3, S-7…S-12 pendientes (ver `specs/04-decisiones.md`).
-- ⚠️ **Discrepancia con `Modelo/QhawAI_model.py`**: el script del equipo usa `-888 → 0` y suma
-  simple de días válidos; los valores por defecto acordados son `-888 → nulo` y `escalar`.
-  Para igualar el entrenamiento: `VALOR_888=cero` y `MODO_AGREGACION=sumar` en `.env`.
+### No verificado todavía
+- **Pruebas de integración contra PostgreSQL/PostGIS/Redis reales**: escritas
+  (`backend/tests/integracion/`), pero nunca ejecutadas aquí (no hay Docker y no se permitió levantar
+  un PostgreSQL local). Correrán en la CI.
+- **Imágenes Docker y `docker compose`**: nunca construidas ni levantadas aquí. `qhawai demo` y el
+  worker tampoco se probaron en contenedores.
+- **Workflows de GitHub Actions**: escritos y fijados por SHA, sin ejecutar (no hay remoto).
+- **k6**: scripts listos; no se corrió la carga (necesita el stack levantado).
+
+### Funcionalidad de las specs aún no implementada
+- Reporte PDF (RF-78, `/reportes/zonas.pdf`): ReportLab ya es dependencia, falta el caso de uso.
+- Job `LimpiarTokens` (refresh/verificaciones vencidos); purga de CDN probada solo con `CdnNulo`.
+- `GET /admin/suscripciones` y `/admin/pagos` sin paginación real (devuelven todo).
+- Flujos E2E de API contra `docker compose` (`tests-e2e/`): cubiertos por ahora con pruebas de API
+  en memoria (`backend/tests/api/test_negocio.py`).
+- `docs/cloudflare.md` (checklist de DNS/SSL/caché) y el dominio (D-8).
+
+### Supuestos ⚠️ que necesitan una decisión del equipo
+- **S-12 (conflicto):** `Modelo/QhawAI_model.py` convierte `-888 → 0` y suma solo los días válidos;
+  las instrucciones pedían `-888 → nulo` y **escalar**. Hoy los valores por defecto siguen las
+  instrucciones; para igualar el entrenamiento: `VALOR_888=cero` y `MODO_AGREGACION=sumar`.
+- **S-7:** el método SPI del notebook no está confirmado (por defecto gamma MLE `floc=0`);
+  `test_coincide_con_notebook` está en `skip` hasta recibir valores de referencia.
+- **S-8, S-11:** mes cíclico (`t` por defecto, configurable en el JSON) y versión de scikit-learn
+  (`1.9.1`; el modelo real debe guardarse con esa versión o cambiarla en `ml-service/pyproject.toml`
+  y en `SKLEARN_VERSION`).
+- **S-10:** coordenadas y altitudes de las 12 estaciones son aproximadas (códigos reales).
+- **D-9:** límites oficiales del INEI: la geografía actual es provisional (Voronoi).
+- Los **modelos de ejemplo** se entrenaron con lluvia sintética: no predicen sequía real.
+
+### Datos locales
+- `Modelo/` (script + Excel SENAMHI del equipo) está en `.gitignore` para no subir datos crudos.
