@@ -1,13 +1,13 @@
 codigo,nombre,provincia,distrito,latitud,longitud,altitud_m
-PROV-001,Huamanga,Huamanga,Ayacucho,-13.1588,-74.2239,2761
-PROV-002,Huanta,Huanta,Huanta,-12.9400,-74.2500,2628
-PROV-003,Quinua,Huamanga,Quinua,-13.0500,-74.1400,3260
-PROV-004,San Miguel,La Mar,San Miguel,-13.0100,-73.9800,2661
-PROV-005,Pampa Cangallo,Cangallo,Los Morochucos,-13.5600,-74.2000,3300
-PROV-006,Huancapi,Víctor Fajardo,Huancapi,-13.7500,-74.0700,3120
-PROV-007,Vilcas Huamán,Vilcas Huamán,Vilcas Huamán,-13.6500,-73.9500,3394
-PROV-008,Puquio,Lucanas,Puquio,-14.7000,-74.1300,3213
-PROV-009,Coracora,Parinacochas,Coracora,-15.0200,-73.7800,3172
-PROV-010,Sancos,Huanca Sancos,Sancos,-13.9200,-74.3300,3415
-PROV-011,Allpachaka,Huamanga,Chiara,-13.3900,-74.2700,3550
-PROV-012,Querobamba,Sucre,Querobamba,-14.0100,-73.8400,3520
+000660,Huanta,Huanta,Huanta,-12.9400,-74.2500,2628
+000663,La Quinua,Huamanga,Quinua,-13.0500,-74.1400,3260
+000664,Wayllapampa,Huamanga,Pacaycasa,-13.0800,-74.2200,2470
+000665,Huancapi,Víctor Fajardo,Huancapi,-13.7500,-74.0700,3120
+000736,Puquio,Lucanas,Puquio,-14.7000,-74.1300,3213
+000743,Coracora,Parinacochas,Coracora,-15.0200,-73.7800,3172
+000792,Paucaray,Sucre,Paucaray,-14.0500,-73.6400,3150
+006205,San Pedro de Cachi,Huamanga,San Pedro de Cachi,-13.0700,-74.3600,3200
+151602,Huac-Huas,Lucanas,Huac-Huas,-14.1300,-74.9400,3180
+156211,Vilcashuamán,Vilcas Huamán,Vilcas Huamán,-13.6500,-73.9500,3394
+156218,Huancasancos,Huanca Sancos,Sancos,-13.9200,-74.3300,3415
+157200,Llauta,Lucanas,Llauta,-14.2400,-74.9200,2690

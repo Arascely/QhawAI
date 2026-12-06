@@ -38,3 +38,6 @@ ml-service/models/*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Datos y scripts locales del equipo (pueden contener datos crudos de SENAMHI)
+Modelo/

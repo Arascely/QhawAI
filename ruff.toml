@@ -1,7 +1,7 @@
 # Configuración común de ruff para todo el monorepo.
 target-version = "py312"
 line-length = 100
-extend-exclude = ["frontend", "db/migraciones/versions"]
+extend-exclude = ["frontend", "db/migraciones/versions", "Modelo"]
 
 [lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "N"]
