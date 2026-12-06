@@ -1,0 +1,15 @@
+# Configuración común de ruff para todo el monorepo.
+target-version = "py312"
+line-length = 100
+extend-exclude = ["frontend", "db/migraciones/versions"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "N"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # tildes y caracteres en español son intencionales
+    "N818",                        # nombres de excepciones en español
+]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106", "S311", "N802"]
+"scripts/**" = ["S603", "S607"]

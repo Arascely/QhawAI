@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.pkl binary
+*.png binary
+*.zip binary
+*.bat text eol=crlf

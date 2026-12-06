@@ -1,0 +1,1 @@
+"""QhawAI — backend (arquitectura hexagonal)."""

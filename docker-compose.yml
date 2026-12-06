@@ -1,0 +1,178 @@
+# QhawAI — entorno local y de prototipo.
+#   docker compose up -d --build                       # núcleo
+#   docker compose --profile varnish up -d             # + Varnish en :8080
+#   docker compose --profile prod up -d                # + Cloudflare Tunnel
+# Puertos publicados solo en 127.0.0.1 (no accesibles desde la red).
+
+name: qhawai
+
+x-backend-env: &backend-env
+  ENTORNO: ${ENTORNO:-dev}
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  JWT_SECRETO: ${JWT_SECRETO}
+  JWT_EXPIRA_MIN: ${JWT_EXPIRA_MIN:-15}
+  REFRESH_DIAS: ${REFRESH_DIAS:-30}
+  ADMIN_EMAIL: ${ADMIN_EMAIL}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+  ML_URL_ESTANDAR: http://ml-estandar:8001
+  ML_URL_MEJOR: http://ml-mejor:8001
+  ML_TOKEN_INTERNO: ${ML_TOKEN_INTERNO}
+  ML_TIMEOUT_S: ${ML_TIMEOUT_S:-5}
+  CACHE_TTL_ESTACIONES: ${CACHE_TTL_ESTACIONES:-600}
+  CACHE_TTL_SPI: ${CACHE_TTL_SPI:-3600}
+  CACHE_TTL_PREDICCIONES: ${CACHE_TTL_PREDICCIONES:-600}
+  CACHE_TTL_MAPA: ${CACHE_TTL_MAPA:-3600}
+  CORTE_ALERTA: ${CORTE_ALERTA:-0.7}
+  ENSO_FACTOR: ${ENSO_FACTOR:-1.15}
+  ENSO_VENTANA_MESES: ${ENSO_VENTANA_MESES:-2}
+  MIN_FRACCION_DIAS_VALIDOS: ${MIN_FRACCION_DIAS_VALIDOS:-0.9}
+  MODO_AGREGACION: ${MODO_AGREGACION:-escalar}
+  CALIBRACION_DESDE: ${CALIBRACION_DESDE:-1993-01}
+  CALIBRACION_HASTA: ${CALIBRACION_HASTA:-2014-12}
+  PERIODO_UTIL_INICIO: ${PERIODO_UTIL_INICIO:-1993-01-01}
+  GRILLA_RESOLUCION: ${GRILLA_RESOLUCION:-0.05}
+  IDW_POTENCIA: ${IDW_POTENCIA:-2}
+  CONFIANZA_ALTA_KM: ${CONFIANZA_ALTA_KM:-15}
+  CONFIANZA_MEDIA_KM: ${CONFIANZA_MEDIA_KM:-35}
+  PAGO_PROVEEDOR: ${PAGO_PROVEEDOR:-fake}
+  FAKE_PAGO_SECRETO: ${FAKE_PAGO_SECRETO}
+  MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}
+  MP_WEBHOOK_SECRETO: ${MP_WEBHOOK_SECRETO:-}
+  URL_PUBLICA_API: ${URL_PUBLICA_API:-http://localhost:8000}
+  URL_FRONTEND: ${URL_FRONTEND:-http://localhost:5173}
+  CORS_ORIGENES: ${CORS_ORIGENES:-http://localhost:5173}
+  PROXIES_CONFIABLES: ${PROXIES_CONFIABLES:-}
+  CF_API_TOKEN: ${CF_API_TOKEN:-}
+  CF_ZONA_ID: ${CF_ZONA_ID:-}
+
+x-ml-env: &ml-env
+  ML_TOKEN_INTERNO: ${ML_TOKEN_INTERNO}
+  SKLEARN_VERSION: ${SKLEARN_VERSION:-1.9.1}
+  MODELOS_DIR: /modelos
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/geo/fuentes:/geo/fuentes:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    restart: unless-stopped
+
+  # Tarea única: migraciones + seed. Los demás servicios esperan a que termine bien.
+  migrador:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: qhawai/backend:local
+    environment: *backend-env
+    command: ["sh", "-c", "alembic -c /app/db/alembic.ini upgrade head && qhawai seed"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    image: qhawai/backend:local
+    environment: *backend-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrador:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: unless-stopped
+
+  worker:
+    image: qhawai/backend:local
+    environment: *backend-env
+    command: ["qhawai", "worker"]
+    depends_on:
+      migrador:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: unless-stopped
+
+  ml-estandar:
+    build:
+      context: ./ml-service
+    image: qhawai/ml-service:local
+    environment:
+      <<: *ml-env
+      MODELO_VERSION: ${MODELO_ESTANDAR_VERSION}
+      MODELO_SHA256: ${MODELO_ESTANDAR_SHA256}
+      MODELO_METADATOS_SHA256: ${MODELO_ESTANDAR_METADATOS_SHA256}
+    volumes:
+      - ./ml-service/models:/modelos:ro
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: unless-stopped
+
+  ml-mejor:
+    image: qhawai/ml-service:local
+    environment:
+      <<: *ml-env
+      MODELO_VERSION: ${MODELO_MEJOR_VERSION}
+      MODELO_SHA256: ${MODELO_MEJOR_SHA256}
+      MODELO_METADATOS_SHA256: ${MODELO_MEJOR_METADATOS_SHA256}
+    volumes:
+      - ./ml-service/models:/modelos:ro
+    depends_on:
+      - ml-estandar   # solo para que la imagen se construya una vez
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: unless-stopped
+
+  varnish:
+    profiles: ["varnish"]
+    image: varnish:7.6@sha256:85580f7b7a622bdb652357242337cd5268be7779356dc04658179d60649b5ebf
+    volumes:
+      - ./docker/varnish/default.vcl:/etc/varnish/default.vcl:ro
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - backend
+
+  cloudflared:
+    profiles: ["prod"]
+    image: cloudflare/cloudflared:2025.11.1@sha256:89ee50efb1e9cb2ae30281a8a404fed95eb8f02f0a972617526f8c5b417acae2
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN}
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  pgdata:

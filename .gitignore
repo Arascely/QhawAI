@@ -1,0 +1,40 @@
+# Entornos y secretos
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+
+# Datos geográficos oficiales (se descargan aparte, ver db/geo/README.md)
+db/geo/fuentes/*
+!db/geo/fuentes/.gitkeep
+
+# Modelos reales (solo se versionan los de ejemplo)
+ml-service/models/*
+!ml-service/models/ejemplo-*.pkl
+!ml-service/models/ejemplo-*.json
+!ml-service/models/README.md
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
