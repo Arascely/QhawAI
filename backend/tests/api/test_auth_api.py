@@ -111,6 +111,7 @@ def test_cabeceras_de_seguridad_y_rate_limit(cliente):
     assert "ratelimit-limit" in r.headers and "x-request-id" in r.headers
 
 
-def test_rate_limit_visitante(cliente):
+def test_rate_limit_visitante(cliente, c):
+    c.limitador._reloj = lambda: 1000.0  # reloj congelado
     codigos = [cliente.get("/health").status_code for _ in range(61)]
     assert codigos[:60] == [200] * 60 and codigos[60] == 429

@@ -49,19 +49,38 @@ def principal_opcional(
     return principal
 
 
+LIMITE_VISITANTE_RPM = 60
+LIMITE_OWNER_RPM = 1200
+
+
+def _limites_plan(c: Contenedor, codigo: str) -> tuple[int, int | None]:
+    """(req/min, cuota diaria) del plan, desde el catálogo en caché (sin consultar por solicitud)."""
+    if codigo == "owner":
+        return LIMITE_OWNER_RPM, None
+    plan = c.planes.por_codigo(codigo) if "planes" in c.extras else None
+    return (plan.limite_rpm, plan.limite_diario_api) if plan else (LIMITE_VISITANTE_RPM, None)
+
+
 def _aplicar_limite(request: Request, principal: Principal | None, c: Contenedor) -> None:
     """Rate limiting por API key, usuario o IP según el plan (M6 §4, RNF-20)."""
+    diario = None
     if principal is None:
-        clave, limite = f"ip:{ip_cliente(request, c.config.proxies_confiables)}", 60
+        clave, limite = (
+            f"ip:{ip_cliente(request, c.config.proxies_confiables)}",
+            LIMITE_VISITANTE_RPM,
+        )
     else:
-        plan = c.auth.plan_de(principal.usuario_id) if principal.plan != "owner" else None
-        limite = 1200 if plan is None else plan.limite_rpm
+        limite, diario = _limites_plan(c, principal.plan)
         prefijo = "key" if principal.via_api_key else "usr"
         clave = f"{prefijo}:{principal.usuario_id}"
     resultado = c.limitador.consumir(clave, limite, 60)
     request.state.limite = resultado
     if not resultado.permitido:
         raise DemasiadasSolicitudes("límite de solicitudes superado", resultado.reinicio_s)
+    if principal is not None and principal.via_api_key and diario:
+        cuota = c.limitador.consumir(f"dia:{clave}", diario, 86400)
+        if not cuota.permitido:
+            raise DemasiadasSolicitudes("cuota diaria de la API agotada", cuota.reinicio_s)
 
 
 def requiere(*scopes: Scope, alguno: bool = False) -> Callable[..., Principal]:
@@ -85,3 +104,15 @@ def publica(principal: Principal | None = Depends(principal_opcional)) -> Princi
 
 
 publica.qhawai_publica = True  # type: ignore[attr-defined]
+
+
+def publica_webhook(request: Request, c: Contenedor = Depends(contenedor)) -> None:
+    """Webhooks de pago: sin plan; límite propio por IP (120/min) y firma HMAC en el caso de uso."""
+    resultado = c.limitador.consumir(
+        f"webhook:{ip_cliente(request, c.config.proxies_confiables)}", 120, 60
+    )
+    if not resultado.permitido:
+        raise DemasiadasSolicitudes("demasiados webhooks", resultado.reinicio_s)
+
+
+publica_webhook.qhawai_publica = True  # type: ignore[attr-defined]

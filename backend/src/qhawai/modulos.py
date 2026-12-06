@@ -92,6 +92,37 @@ def _registrar_nucleo(c: Contenedor, r: Repos) -> None:
     )  # fmt: skip
 
 
+def _registrar_negocio(
+    c: Contenedor, planes: Any, suscripciones: Any, pagos: Any, notificaciones: Any, bloqueo: Any
+) -> None:
+    """M2/M3: suscripciones, pagos (FakePago / Mercado Pago sandbox), alertas y métricas."""
+    from qhawai.adaptadores.salida.pagos import FakePago, MercadoPagoSandbox
+    from qhawai.aplicacion.casos_uso.suscripciones import ServicioPagos, ServicioSuscripciones
+
+    config = c.config
+    proveedores: dict[str, Any] = {}
+    if config.pago_proveedor == "fake" or config.es_dev:
+        proveedores["fake"] = FakePago(config.fake_pago_secreto, config.url_publica_api)
+    if config.mp_access_token:
+        proveedores["mercadopago"] = MercadoPagoSandbox(
+            config.mp_access_token,
+            config.mp_webhook_secreto,
+            config.url_publica_api,
+            config.url_frontend,
+        )
+    servicio_pagos = ServicioPagos(pagos, planes, proveedores, config.pago_proveedor, c.reloj)
+    r = c.extras["repos"]
+    servicio = ServicioSuscripciones(
+        planes, suscripciones, c.auth.usuarios, r.geografia, servicio_pagos, notificaciones, c.notificador,
+        r.modelos, r.mapa, bloqueo, c.reloj, config.corte_alerta,
+    )  # fmt: skip
+    c.precalcular_mapa.al_terminar.append(servicio.notificar_alertas)
+    c.extras.update(
+        planes=planes, suscripciones=servicio, pagos=servicio_pagos, repo_pagos=pagos,
+        notificaciones=notificaciones, proveedores_pago=proveedores,
+    )  # fmt: skip
+
+
 def registrar_modulos_sql(contenedor: Contenedor, motor: Engine) -> None:
     from qhawai.adaptadores.salida.cliente_ml import ClienteMLHttp
     from qhawai.adaptadores.salida.sql.repo_datos import (
@@ -123,6 +154,23 @@ def registrar_modulos_sql(contenedor: Contenedor, motor: Engine) -> None:
     )  # fmt: skip
     _registrar_nucleo(contenedor, repos)
     contenedor.extras["verificar_dependencias"] = lambda: _verificar(contenedor, motor, predictores)
+    from qhawai.adaptadores.salida.sql.repo_negocio import (
+        BloqueoPostgres,
+        NotificacionesSQL,
+        PagosSQL,
+        PlanesSQL,
+        SuscripcionesSQL,
+    )
+
+    planes, suscripciones = PlanesSQL(motor), SuscripcionesSQL(motor)
+    _registrar_negocio(
+        contenedor,
+        planes,
+        suscripciones,
+        PagosSQL(motor, suscripciones, planes),
+        NotificacionesSQL(motor),
+        BloqueoPostgres(motor),
+    )
 
 
 def _verificar(c: Contenedor, motor: Engine, predictores: dict[str, Any]) -> dict[str, str]:
@@ -175,3 +223,25 @@ def registrar_modulos_memoria(contenedor: Contenedor) -> None:
         CdnNulo(),
     )  # fmt: skip
     _registrar_nucleo(contenedor, repos)
+    from qhawai.adaptadores.salida.memoria_negocio import (
+        BloqueoMemoria,
+        NotificacionesMemoria,
+        PagosMemoria,
+        PlanesCompuestos,
+        PlanesMemoria,
+        SuscripcionesMemoria,
+    )
+
+    planes, suscripciones = PlanesMemoria.desde_seed(), SuscripcionesMemoria()
+    _registrar_negocio(
+        contenedor,
+        planes,
+        suscripciones,
+        PagosMemoria(suscripciones, planes),
+        NotificacionesMemoria(),
+        BloqueoMemoria(),
+    )
+    # Permisos: primero los planes asignados a mano en pruebas, luego las suscripciones reales.
+    contenedor.auth.planes = PlanesCompuestos(
+        contenedor.extras["planes_memoria"], contenedor.suscripciones
+    )
