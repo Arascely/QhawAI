@@ -44,6 +44,7 @@ class Configuracion(BaseSettings):
     enso_ventana_meses: int = 2
     min_fraccion_dias_validos: float = 0.9
     modo_agregacion: Literal["escalar", "sumar"] = "escalar"
+    valor_888: Literal["nulo", "cero"] = "nulo"  # S-12: el script del equipo usa "cero"
     calibracion_desde: str = "1993-01"
     calibracion_hasta: str = "2014-12"
     periodo_util_inicio: str = "1993-01-01"

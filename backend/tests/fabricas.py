@@ -95,3 +95,34 @@ def token(c: Contenedor, usuario: Usuario) -> str:
 
 def cabecera(c: Contenedor, usuario: Usuario) -> dict[str, str]:
     return {"Authorization": f"Bearer {token(c, usuario)}"}
+
+
+# ── Bloque 4: modelos y datos sintéticos ──
+_CACHE_CSV: dict[tuple, bytes] = {}
+
+
+def csv_sintetico(c: Contenedor, **kwargs: object) -> bytes:
+    from qhawai.adaptadores.entrada.datos_sinteticos import generar_csv
+
+    codigos = tuple(e.codigo for e in c.repos.estaciones.listar_activas())
+    clave = (codigos, tuple(sorted(kwargs.items())))
+    if clave not in _CACHE_CSV:
+        _CACHE_CSV[clave] = generar_csv(codigos, **kwargs)  # type: ignore[arg-type]
+    return _CACHE_CSV[clave]
+
+
+def preparar_modelos(c: Contenedor) -> None:
+    """Registra y asigna los predictores falsos a sus ranuras (sin pasar por el ml-service)."""
+    for ranura, predictor in c.repos.predictores.items():
+        info = predictor.info()
+        version = c.repos.modelos.registrar(info.version, "a" * 64, "b" * 64, None)
+        c.repos.modelos.asignar(ranura, version, info, None, c.reloj.ahora())
+
+
+def cargar(c: Contenedor, contenido: bytes, nombre: str = "datos.csv") -> dict:
+    from datetime import date
+
+    from qhawai.adaptadores.entrada.lector_csv import leer_csv
+
+    lectura = leer_csv(contenido, None, date(1993, 1, 1), date(2026, 12, 31))
+    return c.cargar_datos(contenido, nombre, lectura, None)
