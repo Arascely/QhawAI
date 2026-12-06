@@ -29,11 +29,12 @@ class ClienteMLHttp:
         token_interno: str,
         timeout_s: float = 5.0,
         reintentos: int = 2,
-        transporte: httpx.BaseTransport | None = None,
+        cliente: httpx.Client | None = None,
     ) -> None:
         self.token_interno = token_interno
         self.reintentos = reintentos
-        self._http = httpx.Client(base_url=url_base, timeout=timeout_s, transport=transporte)
+        # `cliente` permite inyectar un httpx.Client (p. ej. el TestClient del ml-service en pruebas).
+        self._http = cliente or httpx.Client(base_url=url_base, timeout=timeout_s)
 
     def _solicitar(self, metodo: str, ruta: str, **kwargs: object) -> httpx.Response:
         ultimo_error: Exception | None = None

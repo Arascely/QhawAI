@@ -1,0 +1,60 @@
+"""RNF-12: contrato real backend ↔ ml-service (sin red: el cliente HTTP usa el TestClient)."""
+
+from pathlib import Path
+
+import pytest
+from qhawai_features.mes import Mes
+
+pytest.importorskip("qhawai_ml")
+
+from fastapi.testclient import TestClient
+from qhawai.adaptadores.salida.cliente_ml import ClienteMLHttp
+from qhawai.aplicacion.puertos_datos import Instancia
+from qhawai.dominio.errores import ErrorServicioExterno
+from qhawai_ml.api import crear_app
+from qhawai_ml.config import ConfiguracionML
+
+RAIZ = Path(__file__).resolve().parents[3]
+
+
+def _env() -> dict[str, str]:
+    datos = {}
+    for linea in (RAIZ / ".env.example").read_text(encoding="utf-8").splitlines():
+        if "=" in linea and not linea.startswith("#"):
+            clave, valor = linea.split("=", 1)
+            datos[clave] = valor.split("#")[0].strip()
+    return datos
+
+
+@pytest.fixture(scope="module")
+def cliente():
+    config = ConfiguracionML(modelos_dir=RAIZ / "ml-service" / "models", ml_token_interno="t")
+    app = crear_app(config=config)
+    return ClienteMLHttp("http://ml", "t", cliente=TestClient(app, base_url="http://ml"))
+
+
+@pytest.mark.parametrize("prefijo", ["MODELO_ESTANDAR", "MODELO_MEJOR"])
+def test_recargar_info_y_predecir_con_modelos_de_ejemplo(cliente, prefijo):
+    env = _env()
+    info = cliente.recargar(
+        env[f"{prefijo}_VERSION"], env[f"{prefijo}_SHA256"], env[f"{prefijo}_METADATOS_SHA256"]
+    )
+    assert info.version == env[f"{prefijo}_VERSION"] and len(info.features) == 11
+    assert cliente.info().sha256_artefacto == env[f"{prefijo}_SHA256"]
+    features = {f.canonico: 1.0 for f in info.features} | {"spi3_t": -1.5, "spi6_t": -1.0}
+    respuesta = cliente.predecir(
+        [Instancia(1, Mes(2026, 3), features), Instancia(2, Mes(2026, 3), features)]
+    )
+    assert respuesta.modelo_version == info.version and len(respuesta.resultados) == 2
+    assert 0 <= respuesta.resultados[0].probabilidad <= 1
+
+
+def test_hash_incorrecto_es_error_externo(cliente):
+    with pytest.raises(ErrorServicioExterno) as error:
+        cliente.recargar("ejemplo-arbol", "0" * 64, "0" * 64)
+    assert error.value.extra["tipo"] == "hash-no-coincide"
+
+
+def test_features_incompatibles(cliente):
+    with pytest.raises(ErrorServicioExterno):
+        cliente.predecir([Instancia(1, Mes(2026, 3), {"spi3_t": 0.0})])

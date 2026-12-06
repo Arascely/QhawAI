@@ -11,6 +11,7 @@ from qhawai_features.mes import Mes
 from qhawai_features.spi import CalculadorSPIGammaMLE, PeriodoCalibracion
 
 from qhawai.aplicacion.casos_uso.consultas import ServicioConsultas, TTLs
+from qhawai.aplicacion.casos_uso.modelos import ServicioModelos
 from qhawai.aplicacion.casos_uso.pipeline import (
     CargarDatos,
     GenerarPredicciones,
@@ -81,6 +82,9 @@ def _registrar_nucleo(c: Contenedor, r: Repos) -> None:
         generar_predicciones=generar,
         cargar_datos=CargarDatos(r.estaciones, r.mediciones, CalculadorSPIGammaMLE(), generar, invalidar, reglas),
         registrar_enso=RegistrarENSO(r.enso, r.modelos, r.predicciones, ajuste, reglas, precalcular, invalidar),
+        modelos_servicio=ServicioModelos(
+            r.modelos, r.predictores, r.predicciones, r.mediciones, r.estaciones, c.reloj, generar, invalidar
+        ),
         consultas=ServicioConsultas(
             r.estaciones, r.mediciones, r.predicciones, r.modelos, r.mapa, r.geografia, r.enso, c.cache,
             TTLs(config.cache_ttl_estaciones, config.cache_ttl_spi, config.cache_ttl_predicciones, config.cache_ttl_mapa),
