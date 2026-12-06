@@ -100,9 +100,9 @@ def guardar(
         "periodo_entrenamiento": ["1993-01", "2014-12"],
         "nota": "EJEMPLO con datos sintéticos; no usar para decisiones reales.",
     }
-    ruta_json.write_text(
-        json.dumps(metadatos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    # LF explícito: el SHA-256 debe ser igual en Windows y Linux.
+    with ruta_json.open("w", encoding="utf-8", newline="\n") as archivo:
+        archivo.write(json.dumps(metadatos, ensure_ascii=False, indent=2) + "\n")
     for ruta in (ruta_pkl, ruta_json):
         print(f"{hashlib.sha256(ruta.read_bytes()).hexdigest()}  {ruta.name}")
     print(f"  -> {algoritmo}: umbral={umbral}, métricas={metricas}")

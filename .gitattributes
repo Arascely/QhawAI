@@ -3,3 +3,6 @@
 *.png binary
 *.zip binary
 *.bat text eol=crlf
+# Artefactos de modelo: sus SHA-256 están registrados; git no debe tocar sus bytes.
+ml-service/models/*.json -text
+ml-service/models/*.pkl binary
