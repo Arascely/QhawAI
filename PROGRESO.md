@@ -9,7 +9,7 @@
 | 0 | Especificaciones (`specs/`) | ✅ |
 | 1 | Monorepo, docker-compose, `.env.example` | ✅ |
 | 2 | Migraciones Alembic + seed | ✅ |
-| 3 | Auth + RBAC | ⏳ |
+| 3 | Auth + RBAC | ✅ |
 | 4 | Predicciones, ajuste El Niño, mapa (GeoJSON + IDW) con caché | ⏳ |
 | 5 | ml-service con modelo de ejemplo y verificación SHA-256 | ⏳ |
 | 6 | Suscripciones + FakePago | ⏳ |
@@ -18,8 +18,9 @@
 
 ## Siguiente paso exacto
 
-Bloque 3: Auth + RBAC — casos de uso de `aplicacion/casos_uso/auth.py`, repositorios SQL y en
-memoria, app FastAPI con `/auth/*` y `/cuenta`, dependencia `requiere_scopes` y pruebas.
+Bloque 4: predicciones precalculadas + ajuste El Niño + mapa. Empezar por el dominio
+(`dominio/riesgo.py`: AjusteENSO y NivelRiesgo; `dominio/mapa.py`: IDW y confianza), luego los
+casos de uso `CargarDatos`, `GenerarPredicciones`, `PrecalcularMapa` y las rutas públicas.
 
 ## Hecho (detalle)
 
@@ -31,6 +32,11 @@ memoria, app FastAPI con `/auth/*` y `/cuenta`, dependencia `requiere_scopes` y 
 - **Bloque 2:** 28 tablas en `tablas.py`, migración `0001`, seed idempotente (`qhawai seed`):
   planes, geografía provisional (Voronoi), grilla, 12 estaciones provisionales, owner desde
   `ADMIN_EMAIL`/`ADMIN_PASSWORD` (`qhawai crear-owner`). Cargador oficial `db/geo/cargar_limites.sh`.
+
+- **Bloque 3:** `ServicioAuth` (registro, verificación simulada, login con límite, refresh rotado
+  con detección de reuso, API keys), `requiere(scopes)`/`publica`, `/auth/*`, `/cuenta*`,
+  rate limiting GCRA (memoria y Redis/Lua), problem+json, cabeceras de seguridad.
+  91 pruebas backend en verde (9 de integración se omiten sin Docker).
 
 ## Pendiente / limitaciones conocidas
 

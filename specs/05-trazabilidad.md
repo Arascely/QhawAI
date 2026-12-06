@@ -4,6 +4,14 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 **I** integración (testcontainers), **A** API (TestClient con adaptadores falsos o contenedores),
 **E** E2E contra `docker compose` (`tests-e2e/`), **C** carga (k6).
 
+## Estado de implementación (se actualiza al cerrar cada bloque)
+
+| Bloque | Requisitos cubiertos | Pruebas reales |
+|---|---|---|
+| 2 · Esquema + seed | RF-70 (provisional), RNF-23 (esquema), SEG-39 | `backend/tests/unit/test_esquema.py`, `test_geografia.py`, `integracion/test_migraciones_seed.py` |
+| 3 · Auth + RBAC | RF-30…RF-38, SEG-05…SEG-08, SEG-13, SEG-15…SEG-18, RNF-20 (base) | `unit/test_permisos.py`, `test_auth.py`, `test_seguridad.py`, `test_limitador.py`, `api/test_auth_api.py`, `api/test_matriz_permisos.py`, `integracion/test_repos_usuarios.py` |
+| Paquete compartido | RF-10, RF-11, RF-12, RNF-13 (pendiente datos) | `shared/qhawai_features/tests/*` |
+
 ## Núcleo
 
 | Requisito | CU | Endpoint / componente | Pruebas |
