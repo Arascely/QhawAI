@@ -1,49 +1,58 @@
 import { expect, test } from '@playwright/test';
-import { estaciones, grilla, provincias } from './datos';
 
-const API_REAL = !!process.env.E2E_API_REAL;
+// La interfaz usa datos de demostración (sin API) hasta conectar cada sección con el backend.
 
-test.beforeEach(async ({ page }) => {
-  // Sin red externa: los mosaicos de OpenStreetMap no son necesarios para la prueba.
-  await page.route(/tile\.openstreetmap\.org/, (r) => r.abort());
-  if (API_REAL) return;
-  await page.route('**/auth/refresh', (r) => r.fulfill({ status: 401, json: { title: 'sin sesión' } }));
-  await page.route('**/mapa/grilla', (r) => r.fulfill({ json: grilla }));
-  await page.route('**/mapa/provincias', (r) => r.fulfill({ json: provincias }));
-  await page.route('**/estaciones', (r) => r.fulfill({ json: estaciones }));
+test('Inicio: encabezado, 12 estaciones en el mapa coloreadas por estado', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.header-project')).toHaveText('Predicción de Sequía – Ayacucho');
+  await expect(page.locator('.course-badge')).toContainText('IS-484');
+  const nav = page.getByRole('navigation', { name: 'Navegación principal' });
+  for (const seccion of ['Inicio', 'Predicción', 'Estaciones', 'Modelos', 'Datos históricos', 'Acerca del proyecto']) {
+    await expect(nav.getByRole('link', { name: seccion })).toBeVisible();
+  }
+
+  const pines = page.locator('.map-pin');
+  await expect(pines).toHaveCount(12);
+  const enRiesgo = page.locator('.map-pin.map-pin-risk');
+  await expect(enRiesgo).toHaveCount(4);
+  // Los pines en riesgo y los normales se pintan con colores distintos.
+  const color = (l: typeof pines) => l.first().locator('i').evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await color(enRiesgo)).not.toBe(await color(page.locator('.map-pin:not(.map-pin-risk)')));
+
+  await page.getByRole('button', { name: 'Puquio: sequía probable' }).click();
+  await expect(page.locator('.map-popup')).toContainText('Puquio');
 });
 
-test('abre el mapa de Ayacucho y pinta el riesgo con colores', async ({ page }) => {
+test('la barra lateral se colapsa y deja solo los íconos', async ({ page }) => {
   await page.goto('/');
-  const mapa = page.getByTestId('mapa');
-  await expect(mapa).toHaveAttribute('data-modo', 'calor');
-
-  const celdas = page.locator('.leaflet-overlay-pane path.leaflet-interactive');
-  await expect(celdas.first()).toBeVisible();
-  const rellenos = await celdas.evaluateAll((ps) => ps.map((p) => p.getAttribute('fill')));
-  if (!API_REAL) {
-    // 4 celdas + 1 estación; riesgo 0.7 → rojo de alerta, 0.1 → amarillo claro.
-    expect(rellenos).toContain('rgb(227, 26, 28)');
-    expect(rellenos.some((c) => c?.startsWith('rgb(255, 2'))).toBeTruthy();
-  }
-  expect(new Set(rellenos).size).toBeGreaterThan(1); // hay más de un color
-
-  // Leyendas de riesgo y de confianza visibles.
-  await expect(page.getByText('Riesgo de sequía (mes t+1)')).toBeVisible();
-  await expect(page.getByText('Confianza', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('gradiente-riesgo')).toBeVisible();
+  await page.getByRole('button', { name: 'Colapsar menú' }).click();
+  await expect(page.locator('.app-shell')).toHaveClass(/rail-collapsed/);
+  await expect(page.locator('.sidebar .nav-link span').first()).toBeHidden();
+  await page.getByRole('button', { name: 'Expandir menú' }).click();
+  await expect(page.locator('.app-shell')).not.toHaveClass(/rail-collapsed/);
 });
 
-test('cambia entre mapa de calor y coroplético', async ({ page }) => {
+test('Predicción: muestra la probabilidad con semáforo', async ({ page }) => {
+  await page.goto('/#prediccion');
+  await page.getByRole('combobox', { name: /^Estación meteorológica/ }).selectOption({ label: 'Puquio' });
+  await page.getByRole('combobox', { name: /^Modelo/ }).selectOption({ label: 'Regresión logística' });
+  await page.getByRole('button', { name: 'Predecir' }).click();
+  await expect(page.locator('.probability')).toHaveText(/\d+%/);
+  await expect(page.locator('.traffic-active')).toHaveCount(1);
+});
+
+test('Datos históricos: descarga el CSV', async ({ page }) => {
+  await page.goto('/#historicos');
+  const descarga = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Descargar CSV' }).click();
+  expect((await descarga).suggestedFilename()).toMatch(/\.csv$/);
+});
+
+test('en celular el menú se abre con el botón ☰', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.getByRole('button', { name: /Coroplético/ }).click();
-  await expect(page.getByTestId('mapa')).toHaveAttribute('data-modo', 'coropletico');
-  const zonas = page.locator('.leaflet-overlay-pane path.leaflet-interactive[stroke="#555"]');
-  await expect(zonas.first()).toBeVisible();
-  if (!API_REAL) {
-    await expect(zonas).toHaveCount(2);
-    await expect(page.getByText(/Ajuste El Niño ×1.15/)).toBeVisible();
-  }
-  await page.getByRole('button', { name: 'Mapa de calor' }).click();
-  await expect(page.getByTestId('mapa')).toHaveAttribute('data-modo', 'calor');
+  await expect(page.locator('#mobile-nav')).toBeHidden();
+  await page.getByRole('button', { name: 'Abrir menú' }).click();
+  await page.locator('#mobile-nav').getByRole('link', { name: 'Modelos' }).click();
+  await expect(page.getByRole('heading', { name: 'Modelos de predicción' })).toBeVisible();
 });

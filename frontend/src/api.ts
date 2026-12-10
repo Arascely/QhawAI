@@ -94,7 +94,7 @@ export interface CapaGeoJSON {
   metadatos: MetadatosCapa;
   features: {
     type: 'Feature';
-    geometry: GeoJSON.Geometry;
+    geometry: { type: string; coordinates: unknown };
     properties: {
       nombre?: string;
       riesgo_ajustado: number;

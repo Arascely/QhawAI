@@ -15,8 +15,23 @@
 | 6 | Suscripciones + FakePago | ✅ |
 | 7 | GitHub Actions + k6 | ✅ |
 | 8 | Frontend esqueleto + Playwright | ✅ |
+| 9 | Base visual del frontend (diseño Figma integrado) | ✅ (datos de demostración) |
 
 ## Siguiente paso exacto
+
+**Conectar el nuevo frontend a la API** (sección por sección, quitando los datos de demostración
+de `frontend/src/App.tsx`):
+
+| Sección | Endpoint existente | Falta en el backend |
+|---|---|---|
+| Inicio (tarjetas, mapa, lista) | `GET /estaciones` (última predicción por estación) | — |
+| Predicción | `GET /predicciones?fecha` (estándar); `GET /predicciones/{id}` (mejor, con login) | Elegir la ranura en una ruta pública o mostrar «requiere plan Pro» |
+| Estaciones | `GET /estaciones/{id}/spi` (SPI-3, 12 meses) | `GET /estaciones/{id}/precipitacion` (lluvia mensual) |
+| Modelos | `GET /admin/modelos/metricas` (solo owner) | Ruta pública con métricas, ROC y matriz de los 3 modelos (añadir al JSON del modelo) |
+| Datos históricos | `GET /estaciones/{id}/spi/historico` (con login) | Serie pública mensual lluvia + SPI para tabla y CSV |
+| Login, planes, panel owner | `/auth/*`, `/planes`, `/suscripciones`, `/admin/*` | Pantallas con el nuevo estilo (las anteriores se retiraron; están en el historial de git) |
+
+Pendientes anteriores (siguen vigentes):
 
 1. **Subir a GitHub y ver la CI por primera vez** (nunca se ha ejecutado):
    `gh repo create <dueño>/qhawai --private --source . --push` y abrir un PR de
@@ -54,6 +69,9 @@
 - **Bloque 7:** `ci.yml` (ruff, verificación de fijado, pruebas con cobertura ≥ 70 % en los tres
   paquetes, integración con testcontainers, frontend + Playwright, pip-audit, gitleaks,
   build + trivy), `codeql.yml`, `dependabot.yml`, `carga.yml` (compose + k6) y scripts k6.
+- **Base visual (9):** el diseño de Figma Make reemplaza al esqueleto: sidebar colapsable, paleta
+  pergamino/guindo/verde, Lora + Inter, 6 secciones, tooltips SPI-3, selector de modelo, CSV,
+  responsive; estaciones y modelos alineados al proyecto; 5 pruebas Playwright.
 - **Bloque 8:** frontend React + Vite + TS + Leaflet (mapa calor ↔ coroplético, leyendas de
   riesgo y confianza, login/registro, planes con pago simulado, panel owner) y 2 pruebas
   Playwright (API simulada).
