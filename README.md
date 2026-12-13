@@ -60,7 +60,7 @@ curl http://localhost:8000/health
 docker compose run --rm -v "$PWD/datos:/datos" backend qhawai cargar-csv /datos/senamhi.csv
 ```
 El lector acepta el formato del archivo SENAMHI del equipo (`CODIGO, NOMBRE, AÑO, MES, DIA, TMAX, TMIN, HR_M, PP`)
-exportado a CSV UTF-8. Revisa `VALOR_888` y `MODO_AGREGACION` en `.env` (ver S-12 en PROGRESO).
+exportado a CSV UTF-8. `-888` se toma como 0 (`VALOR_888=cero`, S-12); revisa `MODO_AGREGACION` en `.env` (S-9).
 
 ### Modelo real
 

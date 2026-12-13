@@ -107,9 +107,9 @@ frontend 2 E2E ✔. Se omiten 19 de integración por falta de Docker.
 - `docs/cloudflare.md` (checklist de DNS/SSL/caché) y el dominio (D-8).
 
 ### Supuestos ⚠️ que necesitan una decisión del equipo
-- **S-12 (conflicto):** `Modelo/QhawAI_model.py` convierte `-888 → 0` y suma solo los días válidos;
-  las instrucciones pedían `-888 → nulo` y **escalar**. Hoy los valores por defecto siguen las
-  instrucciones; para igualar el entrenamiento: `VALOR_888=cero` y `MODO_AGREGACION=sumar`.
+- **S-12 ✅ resuelto (2026-12-13):** `-888 → 0` confirmado; `VALOR_888=cero` por defecto.
+  Queda abierto solo el modo de agregación: el script suma los días válidos (`MODO_AGREGACION=sumar`)
+  y el valor por defecto es `escalar`.
 - **S-7:** el método SPI del notebook no está confirmado (por defecto gamma MLE `floc=0`);
   `test_coincide_con_notebook` está en `skip` hasta recibir valores de referencia.
 - **S-8, S-11:** mes cíclico (`t` por defecto, configurable en el JSON) y versión de scikit-learn
