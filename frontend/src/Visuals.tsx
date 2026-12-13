@@ -17,6 +17,13 @@ const shapes = {
   list: <><path d="M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1"/></>,
   arrow: <path d="M4 12h15m-6-6 6 6-6 6"/>,
   download: <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>,
+  user: <><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></>,
+  users: <><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></>,
+  logout: <path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l4-4-4-4m4 4H3"/>,
+  eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>,
+  eyeOff: <path d="m3 3 18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>,
+  edit: <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4"/>,
+  chevron: <path d="m6 9 6 6 6-6"/>,
   crest: <><path d="M12 2c-2.5 2-5.5 2.5-8.5 3v7c0 4.2 3.5 7.2 8.5 10 5-2.8 8.5-5.8 8.5-10V5c-3-.5-6-1-8.5-3Z"/><path d="M12 5c-1.8 1-3.3 1.5-6 2v5c0 3 2.5 5.5 6 7.5 3.5-2 6-4.5 6-7.5V7c-2.7-.5-4.2-1-6-2Z" strokeWidth=".8"/><path d="M8.5 10.5c1.4-.3 2.6 0 3.5 1 1-.9 2.1-1.3 3.5-1V14c-1.4-.3-2.5 0-3.5 1-1-.9-2.1-1.3-3.5-1zM12 11.5V15m0-7v.5" strokeWidth="1"/></>,
 } satisfies Record<string, ReactNode>
 export type IconName = keyof typeof shapes
@@ -55,7 +62,7 @@ const boundary = [
   'M378 285 400 277 413 249M400 277 419 294 456 309',
 ]
 
-type MapStation = { name: string; p: number; x: number; y: number }
+type MapStation = { name: string; p: number; x: number; y: number; riesgo: boolean }
 export function AyacuchoMap({ stations, active, onSelect }: { stations: MapStation[]; active: number | null; onSelect: (i: number | null) => void }) {
   const station = active === null ? null : stations[active]
   return <div className="map-canvas">
@@ -79,8 +86,8 @@ export function AyacuchoMap({ stations, active, onSelect }: { stations: MapStati
       <g className="map-labels" textAnchor="middle"><text x="117" y="64">HUANCAVELICA</text><text x="486" y="103">CUSCO</text><text x="491" y="187">APURÍMAC</text><text x="97" y="212">ICA</text><text x="510" y="306">AREQUIPA</text><text className="region-label" x="249" y="234">AYACUCHO</text></g>
     </svg>
     <div className="north" aria-hidden="true"><span>N</span><svg width="17" height="22" viewBox="0 0 18 23"><path d="M9 2 16 20 9 16 2 20Z" fill="#59674c"/><path d="M9 2v14l7 4Z" fill="#a1aa91"/></svg></div>
-    {stations.map((s, i) => <button key={s.name} type="button" style={{ '--pin-x': `${s.x / 6}%`, top: `${s.y / 3.5}%` } as CSSProperties} className={`map-pin ${s.p >= 60 ? 'map-pin-risk' : ''}`} aria-label={`${s.name}: ${s.p >= 60 ? 'sequía probable' : 'normal'}`} aria-pressed={active === i} title={s.name} onClick={() => onSelect(active === i ? null : i)}><i /></button>)}
-    {station && <div className="map-popup" aria-live="polite"><strong>{station.name}</strong><span>{station.p >= 60 ? 'Sequía probable' : 'Normal'} · {station.p}%</span></div>}
+    {stations.map((s, i) => <button key={s.name} type="button" style={{ '--pin-x': `${s.x / 6}%`, top: `${s.y / 3.5}%` } as CSSProperties} className={`map-pin ${s.riesgo ? 'map-pin-risk' : ''}`} aria-label={`${s.name}: ${s.riesgo ? 'sequía probable' : 'normal'}`} aria-pressed={active === i} title={s.name} onClick={() => onSelect(active === i ? null : i)}><i /></button>)}
+    {station && <div className="map-popup" aria-live="polite"><strong>{station.name}</strong><span>{station.riesgo ? 'Sequía probable' : 'Normal'} · {station.p} %</span></div>}
     <span className="map-scale">Mapa esquemático</span>
   </div>
 }

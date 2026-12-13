@@ -16,6 +16,7 @@
 | 7 | GitHub Actions + k6 | ✅ |
 | 8 | Frontend esqueleto + Playwright | ✅ |
 | 9 | Base visual del frontend (diseño Figma integrado) | ✅ (datos de demostración) |
+| 10 | Frontend «Qhawai»: login simulado, roles, 8 páginas, datos en un solo archivo | ✅ (demostración) |
 
 ## Siguiente paso exacto
 
@@ -69,6 +70,13 @@ Pendientes anteriores (siguen vigentes):
 - **Bloque 7:** `ci.yml` (ruff, verificación de fijado, pruebas con cobertura ≥ 70 % en los tres
   paquetes, integración con testcontainers, frontend + Playwright, pip-audit, gitleaks,
   build + trivy), `codeql.yml`, `dependabot.yml`, `carga.yml` (compose + k6) y scripts k6.
+- **Frontend Qhawai (10):** nombre y logo Qhawai, Outfit + Inter, login/registro con validación,
+  autenticación simulada (localStorage, SHA-256 con sal, «Recordarme»), rutas protegidas y menú por rol
+  (Administrador / Usuario), menú de usuario, Inicio, Predicción (semáforo + comparación de modelos),
+  Estaciones (tabla + mapa; el admin edita y activa/desactiva), Datos históricos 1993-2025 (filtros,
+  gráficos y CSV), Modelos (5 con persistencia, aviso honesto), Acerca, Mi perfil y Gestión de usuarios.
+  Todos los datos en `frontend/src/data/mock.ts`; formato para los resultados reales en `frontend/README.md`.
+  12 pruebas Playwright.
 - **Base visual (9):** el diseño de Figma Make reemplaza al esqueleto: sidebar colapsable, paleta
   pergamino/guindo/verde, Lora + Inter, 6 secciones, tooltips SPI-3, selector de modelo, CSV,
   responsive; estaciones y modelos alineados al proyecto; 5 pruebas Playwright.
