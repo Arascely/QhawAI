@@ -58,13 +58,18 @@ flowchart LR
         CU28(CU-28 Métricas de negocio)
         CU18(CU-18 Revisar vencimientos)
         CU21(CU-21 Procesar webhook)
+        CU29(CU-29 Verificar predicciones)
+        CU30(CU-30 Reentrenar modelo)
     end
 
     V --- CU01 & CU02 & CU03 & CU23 & CU10
     AG --- CU12 & CU15 & CU16 & CU17 & CU19 & CU20 & CU24 & CU04
     EM --- CU12 & CU14 & CU15 & CU24 & CU25 & CU04
-    OW --- CU06 & CU08 & CU09 & CU22 & CU27 & CU28 & CU26
+    OW --- CU06 & CU08 & CU09 & CU22 & CU27 & CU28 & CU26 & CU30
+    CU06 -. include .-> CU29
     CU06 -. include .-> CU07
+    CU30 -. include .-> CU09
+    CU30 --- ML
     CU09 -. include .-> CU07
     CU22 -. include .-> CU26
     CU07 -. include .-> CU26
@@ -100,23 +105,49 @@ flowchart LR
 - **Actor:** con `historico:completo`. **RF:** RF-04.
 - **Flujo:** valida la estación → ranura según `modelo:mejor` → predicciones con el observado y el acierto.
 
-### CU-06 Cargar datos diarios CSV
-- **Actor:** Owner (`datos:cargar`). **RF:** RF-08…RF-16. **Incluye:** CU-07.
-- **Flujo:** tamaño y UTF-8 → SHA-256 (409 si se repite) → lectura (`S/D`, `-888` → nulo) → transacción:
-  *upsert* diario, reagregación mensual, recalibración o recálculo de SPI, registro de la carga → CU-07 →
-  invalidar caché → resumen.
-- **Alternos:** 413, 422, ml-service caído → `predicciones: "pendientes"`.
+### CU-06 Cargar datos (ciclo mensual)
+- **Actor:** Owner (`datos:cargar`). **RF:** RF-08…RF-16b. **Incluye:** CU-29, CU-07.
+- **Flujo (CSV mensual del SENAMHI, pantalla «Carga de datos»):**
+  1. El owner sube el archivo → tamaño y UTF-8 → la primera línea da estación y periodo `AAAA-MM`.
+  2. `POST /admin/datos/previsualizar`: lectura (`S/D` → nulo; `-888` → 0 en lluvia, nulo en
+     temperatura y humedad), validaciones (estación existe, fechas del periodo, sin repetidas) y
+     resumen. **No guarda nada.**
+  3. El owner pulsa «Confirmar carga» → `POST /admin/datos` → SHA-256 (409 si se repite) → transacción:
+     *upsert* diario, reagregación mensual (`origen = carga`), SPI-3/6 con los **parámetros fijos**
+     (ADR-32), registro de la carga → CU-29 → CU-07 con `fecha_base` = periodo → invalidar caché → resumen.
+- **Alternos:** 413; 422 (formato, estación desconocida, todas las filas inválidas); 409
+  `sin-parametros-spi` si no se importaron los parámetros; ml-service caído → `predicciones: "pendientes"`.
+- El CSV diario genérico (varias estaciones) sigue el mismo flujo sin el paso 2.
 
 ### CU-07 Generar predicciones
 - **Actor:** CU-06, CU-09, Owner o worker. **Secundario:** ml-service. **RF:** RF-13, RF-14, RF-61, RF-81.
 - **Flujo:**
   1. Resuelve las ranuras y las versiones distintas asignadas.
-  2. Por cada versión: features requeridas → vector por estación → `PredictorPort[ranura].predecir`.
-  3. Verifica que la versión respondida sea la asignada (si no, 409).
-  4. `AjusteENSO.aplicar` → `riesgo_ajustado`, `nivel_riesgo`.
-  5. Guarda las predicciones y crea, actualiza o cierra las alertas.
-  6. CU-26 (precálculo del mapa) → invalidar caché.
-- **Alternos:** estaciones sin features → `omitidas`; timeout → 503; 422 del ml-service → 502.
+  2. Por cada versión: las 17 variables del notebook por estación (`variables_modelo.py`) →
+     `PredictorPort[ranura].predecir` (t+1).
+  3. Para t+2 y t+3 rellena la lluvia futura con la climatología (≤ 2014) y vuelve a predecir:
+     se guardan con `horizonte` 2 y 3 y `es_escenario = true` (ADR-34).
+  4. Verifica que la versión respondida sea la asignada (si no, 409).
+  5. `AjusteENSO.aplicar` → `riesgo_ajustado`, `nivel_riesgo`.
+  6. Guarda las predicciones y crea o actualiza las alertas (solo t+1).
+  7. CU-26 (precálculo del mapa) → invalidar caché.
+- **Alternos:** estaciones sin variables completas → `omitidas`; timeout → 503; 422 del ml-service → 502.
+
+### CU-29 Verificar predicciones anteriores
+- **Actor:** CU-06. **RF:** RF-16b, RF-19c.
+- **Flujo:** con el SPI-3 real del periodo cargado, cada predicción con ese `fecha_objetivo` guarda
+  `spi3_real`, `sequia_real` (≤ −1), `acierto` (predicho = real) y `verificado_en`. `GET /desempeno`
+  resume los aciertos de t+1 con F1, recall y exactitud balanceada (pantalla «Desempeño real»).
+- **Alternos:** sin SPI-3 del mes (faltan meses de la ventana) → no se verifica.
+
+### CU-30 Reentrenar el modelo
+- **Actor:** Owner (`modelos:gestionar`), solo a pedido. **Secundario:** ml-service (`estandar`). **RF:** RF-19b, RF-25.
+- **Flujo:** `POST /admin/modelos/reentrenar` → dataset con las 17 variables (1993–2014 + meses ≥ 2026
+  para entrenar, 2015–2019 para elegir, 2020–2025 para evaluar) → `POST /model/train` con la versión
+  siguiente `vN` → el ml-service escribe `vN.pkl`/`.json` → el backend registra los SHA-256 →
+  si el F1 en prueba **no es menor** que el del activo, CU-09 en `estandar`; si no, queda registrado sin activar.
+- **Alternos:** ml-service caído → 503; el ml-service rechaza los datos (un conjunto sin casos de
+  ambas clases) o la versión ya existe → 502 con el detalle del ml-service.
 
 ### CU-08 Registrar modelo
 - **Actor:** Owner (`modelos:gestionar`). **RF:** RF-17.

@@ -4,6 +4,10 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 **I** integración (testcontainers), **A** API (TestClient con adaptadores falsos o contenedores),
 **E** E2E contra `docker compose` (`tests-e2e/`), **C** carga (k6).
 
+> Las tablas por módulo (M1–M7) conservan los nombres de prueba **planificados**; varios no existen
+> con ese nombre. Los archivos reales están en «Estado de implementación» y en las secciones
+> «Núcleo» y «Ciclo mensual», que sí están al día (2026-12-14).
+
 ## Estado de implementación (se actualiza al cerrar cada bloque)
 
 | Bloque | Requisitos cubiertos | Pruebas reales |
@@ -15,7 +19,8 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 | 6 · Suscripciones + pagos | RF-40…RF-57, RF-38 (cuota diaria), RNF-20, RNF-23, SEG-30…SEG-35 | `unit/test_suscripcion_dominio.py`, `test_suscripciones.py`, `test_firma_webhook.py`, `test_mercadopago.py`, `api/test_negocio.py`, `integracion/test_negocio_sql.py` |
 | 7 · CI + carga | RNF-01…RNF-04, RNF-06, SEG-22…SEG-28 | `.github/workflows/ci.yml`, `codeql.yml`, `carga.yml`, `scripts/verificar_fijado.py`, `tests-load/*.js` |
 | 8 · Frontend | RF-39 (vista pública), RF-71…RF-74 (visualización), CU-23, CU-24 | `frontend/e2e/mapa.spec.ts` (Playwright) |
-| Paquete compartido | RF-10, RF-11, RF-12, RNF-13 (pendiente datos) | `shared/qhawai_features/tests/*` |
+| Paquete compartido | RF-10, RF-12, RNF-13 | `shared/qhawai_features/tests/*` (paridad con el notebook en `test_variables_modelo.py`) |
+| 12 · Ciclo mensual | RF-08…RF-16b, RF-19b, RF-19c, RF-25, RNF-05 | ver sección «Ciclo mensual» |
 
 ## Núcleo
 
@@ -26,10 +31,13 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 | RF-03 | CU-03 | `GET /predicciones` | A `test_predicciones.py` (no llama al `PredictorPort`) |
 | RF-04 | CU-04 | `GET /predicciones/{estacion_id}` | A `test_predicciones_por_plan.py` |
 | RF-05, RF-06 | CU-03, CU-07 | `Prediccion`, `Alerta` | U `test_prediccion.py`, `test_alerta.py` |
-| RF-08, RF-09 | CU-06 | `LectorCSVSenamhi`, `POST /admin/datos` | U `test_lector_csv.py` · A `test_admin_datos.py` |
-| RF-10 | CU-06 | `AgregadorMensual` | U `test_agregador_mensual.py` |
-| RF-11, RF-12 | CU-06 | `CalibradorSPI`, `CalculadoraSPI` | U `test_calibrador_spi.py`, `test_calculadora_spi.py`, `test_spi_referencia.py` |
-| RF-13, RF-14 | CU-07 | `GenerarPredicciones` | U `test_generar_predicciones.py` · A `test_admin_predicciones.py` |
+| RF-08, RF-08b, RF-09 | CU-06 | `lector_senamhi.py`, `lector_csv.py`, `lector_historico.py`, `POST /admin/datos[/previsualizar]` | U `test_ciclo_mensual.py`, `test_lector_csv.py` · I `test_pipeline_sql.py` |
+| RF-10 | CU-06 | `shared/qhawai_features/agregacion.py` | U `shared/.../test_agregacion.py`, `test_ciclo_mensual.py` |
+| RF-11, RF-12 | CU-06 | `importar_parametros_spi`, `variables_modelo.spi_gamma` | U `shared/.../test_variables_modelo.py`, `test_pipeline.py` · I `test_pipeline_sql.py` |
+| RF-13, RF-14 | CU-07 | `GenerarPredicciones` (t+1 + escenarios) | U `test_pipeline.py`, `test_ciclo_mensual.py` · I `test_pipeline_sql.py`, `test_migraciones_seed.py` (checks de horizonte) |
+| RF-16b | CU-29 | `PrediccionRepository.verificar`, `GET /desempeno` | U `test_ciclo_mensual.py` · I `test_pipeline_sql.py` |
+| RF-19b, RF-25 | CU-30 | `ServicioModelos.reentrenar`, `POST /model/train` | U `test_ciclo_mensual.py` · I `test_pipeline_sql.py`, `test_contrato_ml.py` (escribe versión nueva, no sobrescribe) |
+| RF-19c | CU-29 | `GET /desempeno`, `paginas/Operacion.tsx` | U `test_ciclo_mensual.py` |
 | RF-15 | CU-06, CU-07 | `CachePort`, `CdnPort` | I `test_cache_redis.py` |
 | RF-16 | CU-06 | `carga_datos` | I `test_repositorio_cargas.py` |
 | RF-17…RF-19 | CU-08, CU-09 | `/admin/modelos*` | A `test_admin_modelos.py` · I `test_cliente_ml.py` |
@@ -102,11 +110,11 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 |---|---|
 | RNF-01…03 | C `tests-load/predicciones.js`, `mapa.js` |
 | RNF-04, RNF-06 | `.github/workflows/ci.yml` |
-| RNF-05 | `tests/test_arquitectura.py` (ambos servicios) |
+| RNF-05 | U `backend/tests/unit/test_arquitectura.py` (dominio, aplicación y `shared`) |
 | RNF-07 | I `test_cache_caida.py` |
 | RNF-08, SEG-37 | A `test_cabeceras_cache.py` |
-| RNF-12 | I `test_cliente_ml.py` |
-| RNF-13 | U `test_spi_referencia.py` |
+| RNF-12 | I `test_contrato_ml.py` |
+| RNF-13 | U `shared/qhawai_features/tests/test_variables_modelo.py` · `scripts/entrenar_v1.py` (ADR-36) |
 | RNF-20, SEG-35, SEG-36 | U `test_limitador.py` · I `test_limitador_redis.py` · A `test_rate_limit.py` · C `rate_limit.js` |
 | RNF-21 | Manual `docs/cloudflare.md` |
 | RNF-22 | E `test_varnish.py` |
@@ -115,7 +123,7 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 | RNF-26 | E `tests-e2e/` completo en CI |
 | SEG-01…03 | `ml-service/tests/test_integridad.py` |
 | SEG-04…09, 11, 13, 15…18 | A `test_auth.py`, `test_matriz_permisos.py`, `test_cabeceras.py`, `test_logs.py` |
-| SEG-20…28 | `.github/` (workflows, dependabot, CodeQL), `SECURITY.md`, `scripts/verificar_fijado.py` |
+| SEG-20…28 | `.github/` (workflows, dependabot, CodeQL), `SECURITY.md`, `scripts/verificar_fijado.py`, `scripts/configurar_firma.sh`, `scripts/configurar_proteccion.sh` |
 | SEG-30…34 | U `test_firma_mercadopago.py` · A `test_webhooks.py` |
 | SEG-39 | I `test_geografia.py` (hash incorrecto → aborta) |
 
@@ -135,9 +143,11 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 | Carga CSV SENAMHI con resumen previo (admin), validaciones y SHA-256 | `adaptadores/entrada/lector_senamhi.py`, `CargarDatos.previsualizar`, `POST /admin/datos/previsualizar` | U `test_ciclo_mensual.py` (fixture WAYLLAPAMPA 2026-02) |
 | Agregación mensual ≥ 90 % y suma, `origen=carga` (S-9) | `shared/qhawai_features/agregacion.py`, `CargarDatos` | U `test_agregacion.py`, `test_ciclo_mensual.py` |
 | SPI-3/6 con parámetros fijos (ADR-32) | `variables_modelo.spi_gamma`, `importar_parametros_spi` | U `test_variables_modelo.py`, `test_pipeline.py` |
-| Verificación de predicciones previas | `PrediccionRepository.verificar` | U `test_ciclo_mensual.py` |
+| Verificación de predicciones previas | `PrediccionRepository.verificar` | U `test_ciclo_mensual.py` · I `test_pipeline_sql.py` |
 | Predicción t+1 con 17 variables + escenarios t+2/t+3 (ADR-34) | `variables_modelo.py`, `GenerarPredicciones` | U `test_variables_modelo.py` (paridad con el notebook), `test_pipeline.py` |
 | Desempeño real (F1, recall, exactitud balanceada) | `GET /desempeno`, `frontend/src/paginas/Operacion.tsx` | U `test_ciclo_mensual.py` · recorrido manual en modo API |
-| Reentrenamiento con versionado y regla de F1 (ADR-33) | `ml-service/.../entrenamiento.py`, `POST /model/train`, `POST /admin/modelos/reentrenar` | U `test_ciclo_mensual.py`, pruebas del ml-service |
-| Migración `0002_ciclo_mensual` | `db/migraciones/versions/0002_ciclo_mensual.py` | U `test_esquema.py` · I pendiente (PostgreSQL) |
+| Reentrenamiento con versionado y regla de F1 (ADR-33) | `ml-service/.../entrenamiento.py`, `POST /model/train`, `POST /admin/modelos/reentrenar` | U `test_ciclo_mensual.py` · I `test_contrato_ml.py`, `test_pipeline_sql.py` |
+| Migración `0002_ciclo_mensual` | `db/migraciones/versions/0002_ciclo_mensual.py` | U `test_esquema.py` · I `test_migraciones_seed.py` (escrita; se ejecuta en CI/Docker) |
+| `-888` = 0 solo en la lluvia | `lector_senamhi.py`, `lector_csv.py`, `lector_historico.py` | U `test_ciclo_mensual.py`, `test_lector_csv.py` |
+| Modelo servido = notebook (ADR-36) | `scripts/entrenar_v1.py`, `ml-service/models/v1.*` | Comprobaciones del script (F1, ROC-AUC, probabilidades, enero 2026) |
 | Frontend en modo API (ADR-35) | `frontend/src/auth/SesionContext.tsx`, `backend/datosApi.ts` | E `app.spec.ts` (modo demo) · recorrido manual con `scripts/servidor_local.py` |

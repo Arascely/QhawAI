@@ -27,20 +27,22 @@ Se generan al cargar datos, al activar un modelo o bajo demanda, y se guardan en
 - Se guarda el dato **diario** crudo (`medicion_diaria`) y se deriva el mensual. Así una carga
   parcial (días 1–15 y luego 16–31) produce el total correcto, y la regla de completitud puede
   cambiar y recalcularse sin volver a pedir archivos.
-- `S/D` y `-888` → nulo. La completitud se mide sobre los días del calendario, no sobre filas.
+- `S/D` → nulo; `-888` (traza) → 0 solo en la precipitación, nulo en temperatura y humedad (S-12).
+  La completitud se mide sobre los días del calendario, no sobre filas; el mes válido es la suma (S-9).
 
 ## ADR-05 SPI-3 y SPI-6 con calibración fija 1993–2014 — Aceptada
 - Parámetros gamma + probabilidad de ceros por estación × escala × mes calendario, ajustados
   **solo** con 1993–2014 y guardados en `parametro_spi`. Los datos nuevos (2015+) se
   transforman con esos parámetros, igual que en el entrenamiento (evita *data leakage*).
-- Solo se recalibra si cambian datos dentro de las ventanas del periodo de calibración.
+- *Actualizada por ADR-32:* los parámetros se importan de `spi_params.json` (los del notebook) y
+  **no se recalibran** nunca, ni siquiera si cambian datos del periodo 1993–2014.
 
 ## ADR-06 Artefacto del modelo — Aceptada
 - `models/{version}.pkl`: `Pipeline` completo (escalador + clasificador) guardado con `joblib`.
 - `models/{version}.json`: **obligatorio**, con `features` (orden y nombres de entrenamiento +
   nombre canónico), `umbral` (elegido en validación), `sklearn_version`, `metricas`.
-- Modelo final: regresión logística (F1 0,63; ROC-AUC 0,91). Alternativas intercambiables:
-  árbol de decisión y MLP. Sin PCA.
+- Modelo final (notebook): **árbol de decisión**, umbral 0,55, 17 variables (F1 0,636; ROC-AUC 0,905
+  en prueba). Se sirve como `v1` (ADR-36). Logística y Random Forest quedan como alternativas. Sin PCA.
 - El ml-service arma un `DataFrame` con las columnas del JSON en su orden y llama a
   `predict_proba(X)[:, idx_clase_positiva]`.
 - Si la versión `major.minor` de scikit-learn del JSON difiere de la instalada → 422 (los pickles
@@ -210,8 +212,10 @@ por proceso), no de una consulta por solicitud. Las API keys tienen además una 
   notebook (entrenamiento 1993-2014 + meses ≥ 2026, selección en 2015-2019, prueba 2020-2025 intacta)
   y escribe `{version}.pkl` + `.json` sin sobrescribir versiones existentes. El backend registra los
   SHA-256 y activa la versión solo si su F1 en prueba no es menor que el del modelo activo.
-- **Consecuencias:** el volumen de modelos deja de ser de solo lectura para el ml-service. v1 se
-  generó así con scikit-learn 1.9.1 (resuelve S-11).
+- **Consecuencias:** el volumen de modelos es de escritura **solo en `ml-estandar`** (el que
+  entrena); `ml-mejor` lo monta en solo lectura (SEG-03). Escribir no da poder de carga: el
+  ml-service solo deserializa un archivo cuyo SHA-256 registró el owner (ADR-07). En Linux, la
+  carpeta del host debe ser escribible por el UID 10001. v1 se generó con scikit-learn 1.9.1 (S-11).
 
 ## ADR-34 Horizontes: t+1 es pronóstico, t+2 y t+3 son escenarios — Aceptada (2026-12-14)
 - **Decisión:** la tabla `prediccion` añade `horizonte` (1-3) y `es_escenario`. Solo t+1 usa datos
@@ -226,6 +230,19 @@ por proceso), no de una consulta por solicitud. Las API keys tienen además una 
 - **Consecuencias:** en modo API todavía no hay gestión de usuarios ni cambio de contraseña (faltan
   endpoints) y las ediciones de estaciones quedan en el navegador.
 
+## ADR-36 Se sirve `v1.pkl` en lugar de `modelo_sequia.joblib` — Aceptada (2026-12-14)
+- **Contexto:** el notebook guardó `modelo_sequia.joblib` con scikit-learn 1.6.1; el ml-service
+  fija 1.9.1 y los pickles no son portables entre versiones (S-11). Además faltaba su `.json`.
+- **Decisión:** `scripts/entrenar_v1.py` repite el procedimiento del notebook con 1.9.1 sobre el
+  mismo histórico (Excel SENAMHI, 17 variables, parámetros SPI fijos) y genera `v1.pkl` + `v1.json`.
+  Solo se acepta si reproduce el notebook; si no, el script falla.
+- **Equivalencia comprobada:** mismo algoritmo (árbol) y umbral (0,55); F1 en prueba 0,6355 y
+  ROC-AUC 0,9049 (iguales al notebook); diferencia máxima de probabilidad 4,95·10⁻⁵ en las 3 620
+  filas de `resultados_modelo.json`; pronóstico de enero 2026 igual en las 9 estaciones con dato.
+- **Consecuencias:** `modelo_sequia.joblib` queda solo como referencia (fuera de git, con su
+  SHA-256 en `ml-service/models/README.md`). El frontend sigue mostrando la evaluación del notebook
+  (`resultados_modelo.json`), que coincide con la de v1.
+
 ---
 
 ## Supuestos y preguntas abiertas
@@ -234,12 +251,12 @@ por proceso), no de una consulta por solicitud. Las API keys tienen además una 
 |---|---|---|
 | S-1 | Features del modelo | ✅ Confirmado (03 §5). |
 | S-2 | Datos de entrada | ✅ Precipitación diaria cruda. |
-| S-3 | Formato CSV SENAMHI | ⏳ Provisional (03 §4) detrás del adaptador `LectorCSVSenamhi`; se ajusta al recibir filas reales. |
+| S-3 | Formato CSV SENAMHI | ✅ **Resuelto (2026-12-14):** CSV mensual real del SENAMHI (03 §4.1, `lector_senamhi.py`, fixture WAYLLAPAMPA 2026-02); el CSV diario genérico y el Excel del expediente se mantienen (03 §4.2). |
 | S-4 | Predicciones precalculadas | ✅ Confirmado. |
 | S-5 | Umbrales | ✅ Umbral desde el JSON del modelo; corte de alerta 0,7 configurable. |
 | S-6 | Periodo de calibración SPI | ✅ 1993–2014, parámetros persistidos. |
-| S-7 | Método exacto de SPI del notebook | ⏳ **Implementado por defecto:** `CalculadorSPIGammaMLE` (`scipy.stats.gamma.fit`, MLE, `floc=0`) + probabilidad de ceros, calibrado solo con 1993–2014, detrás de la interfaz `CalculadorSPI` (`shared/qhawai_features/spi.py`). Test de referencia del notebook en `skip` hasta recibir valores. |
-| S-8 | `mes_sin` / `mes_cos`: mes de t o de t+1 | ⏳ **Configurable** en el JSON del modelo (`"mes_ciclico"`: `"t"` o `"t+1"`); fórmula `2π·mes/12`; por defecto `t`. |
+| S-7 | Método exacto de SPI del notebook | ✅ **Resuelto (2026-12-14):** se usan los parámetros del notebook (`spi_params.json`, ADR-32) y su fórmula con la probabilidad recortada a [1e-6, 1−1e-6] (`variables_modelo.spi_gamma`). `test_variables_modelo.py` compara SPI y variables con el notebook (2005-03, 12 estaciones). El test antiguo de `CalculadorSPIGammaMLE` sigue en `skip`: ese calibrador ya no interviene. |
+| S-8 | `mes_sin` / `mes_cos`: mes de t o de t+1 | ✅ **Resuelto:** mes de **t**, como el notebook (`"mes_ciclico": "t"` en `v1.json`; verificado por la paridad de S-7). |
 | S-9 | Regla de completitud mensual | ✅ **Resuelto (2026-12-14):** ≥ 90 % de días válidos y **suma** de los días válidos, redondeada a 1 decimal (como el notebook; 4 295 meses). `MODO_AGREGACION=sumar` por defecto (sigue configurable). |
 | S-10 | Lista oficial de las 12 estaciones | ✅ **Resuelto (2026-12-13):** códigos, nombres, distrito, latitud, longitud y altitud tomados de los metadatos SENAMHI (Exp. 2026-0016209; columnas `LON`/`LAT` en grados-minutos-segundos → decimal). Todas caen en su distrito según los límites del INEI. |
 | S-11 | Versión de scikit-learn del entrenamiento | ✅ **Resuelto (2026-12-14):** el modelo se reentrenó en Qhawai con 1.9.1 (`scripts/entrenar_v1.py`, v1, mismos resultados que el notebook). Antes: fijada en `SKLEARN_VERSION=1.9.1` y en `ml-service/pyproject.toml`; el ml-service rechaza (422 `sklearn-incompatible`) un modelo cuyo JSON declare otra versión. **El modelo oficial se entrenó con 1.6.1** (Colab): para servirlo hay que reentrenarlo con 1.9.1 o fijar 1.6.1 en el ml-service. |

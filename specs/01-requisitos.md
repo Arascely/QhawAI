@@ -16,22 +16,24 @@ de seguridad están en [06-seguridad.md](06-seguridad.md) (`SEG-xx`).
 | RF-03 | M | Predicciones de todas las estaciones para un mes objetivo (ranura `estandar`). | `GET /predicciones?fecha=YYYY-MM`. Sin `fecha` → el mes más reciente. **Nunca llama al ml-service.** |
 | RF-04 | M | Historial de predicciones de una estación. | `GET /predicciones/{estacion_id}` con el scope `historico:completo`; incluye `observado`. La ranura depende de `modelo:mejor`. |
 | RF-05 | M | Campos de cada predicción. | `probabilidad_modelo`, `riesgo_ajustado`, `ajuste_enso_aplicado`, `enso`, `es_sequia`, `nivel_riesgo`, `umbral`, `modelo_version`, `fecha_base`, `fecha_objetivo`. |
-| RF-06 | S | Alertas por estación. | Una `Alerta` si `nivel_riesgo ∈ {vigilancia, alerta}` (calculado con `riesgo_ajustado`). Se cierra cuando se conoce el SPI-3 observado. |
+| RF-06 | S | Alertas por estación. | Una `Alerta` si `nivel_riesgo ∈ {vigilancia, alerta}` (calculado con `riesgo_ajustado`). Se cierra cuando se conoce el SPI-3 observado (⏳ pendiente: la verificación RF-16b ya guarda el real, falta cerrar la alerta). Solo t+1 genera alertas. |
 
 ### Ingesta y procesamiento (owner)
 
 | ID | P | Requisito | Criterios de aceptación |
 |---|---|---|---|
 | RF-07 | M | Autenticación. | Ver M1 (RF-30…RF-39). |
-| RF-08 | M | Carga de **datos diarios** desde CSV (scope `datos:cargar`). | ≤ 10 MB. `S/D` y `-888` → nulo; las demás filas inválidas se rechazan con número de fila y motivo; *upsert* por `(estacion, fecha)`; si todas son inválidas → 422. |
+| RF-08 | M | Carga de **datos diarios** desde CSV (scope `datos:cargar`). | ≤ 10 MB. Dos formatos (03 §4): el **CSV mensual del SENAMHI** (una estación, un mes; la primera línea da código y periodo) y el CSV diario genérico. `S/D` → nulo; `-888` → **0 solo en la precipitación** (traza, S-12) y nulo en temperatura y humedad. Las filas inválidas (fecha fuera del periodo, repetida o valor fuera de rango) se rechazan con número de fila y motivo; *upsert* por `(estacion, fecha)`; si todas son inválidas → 422. |
+| RF-08b | M | Resumen antes de confirmar. | `POST /admin/datos/previsualizar` no guarda nada: estación, periodo, días con lluvia válida y mínimo exigido, días `S/D`, valores `-888`, lluvia del mes, medias de temperatura y humedad, rechazos, `duplicado` y si reemplaza un mes ya guardado. |
 | RF-09 | M | Rechazar archivos ya cargados. | SHA-256 del archivo; si ya existe → 409 con el `carga_id` previo. |
-| RF-10 | M | Agregación diaria → mensual por días válidos. | Se recalcula desde la BD; `dias_validos / dias_en_mes < MIN_FRACCION_DIAS_VALIDOS` → mes nulo. |
-| RF-11 | M | Calibración SPI-3/6 solo con 1993–2014. | Parámetros guardados por estación × escala × mes; se recalibra solo si cambian datos del periodo. |
-| RF-12 | M | Cálculo SPI con los parámetros guardados. | `Φ⁻¹(q + (1−q)·G(x))`; sin SPI si la ventana tiene nulos o faltan muestras. |
-| RF-13 | M | Predicciones tras cada carga. | Para **ambas ranuras** (M7), con el ajuste ENSO (M4) y el precálculo del mapa (M5). Si el ml-service no responde → `predicciones: "pendientes"`. |
+| RF-10 | M | Agregación diaria → mensual por días válidos. | Se recalcula desde la BD; `dias_validos / dias_en_mes < MIN_FRACCION_DIAS_VALIDOS` (0,9) → mes nulo; si no, **suma** de los días válidos redondeada a 1 decimal (S-9). Se guarda el `origen` (`historico` o `carga`). |
+| RF-11 | M | Parámetros SPI-3/6 **fijos** del ajuste 1993–2014 (ADR-32). | Se importan una vez desde `spi_params.json` (`qhawai importar-parametros-spi`) por estación × escala × mes. **Nunca se reajustan** al cargar meses nuevos; sin parámetros, la carga se rechaza (`sin-parametros-spi`). |
+| RF-12 | M | Cálculo SPI con los parámetros guardados. | `Φ⁻¹(q + (1−q)·G(x))` con la probabilidad recortada a `[1e-6, 1−1e-6]` (como el notebook); sin SPI si la ventana tiene meses nulos. La tabla `spi` guarda el valor acotado a ±3,5 solo para mostrarlo; las variables del modelo usan el valor sin acotar. |
+| RF-13 | M | Predicciones tras cada carga. | Para **ambas ranuras** (M7), con el ajuste ENSO (M4) y el precálculo del mapa (M5), con `fecha_base` = periodo cargado. **t+1** es el pronóstico del modelo; **t+2 y t+3** se guardan como **escenario** (lluvia futura = climatología ≤ 2014; ADR-34) y nunca generan alertas ni entran al desempeño. Si el ml-service no responde → `predicciones: "pendientes"`. |
 | RF-14 | S | Regeneración bajo demanda. | `POST /admin/predicciones/generar`. |
 | RF-15 | M | Invalidación de caché. | Redis y purga del CDN tras cualquier escritura que afecte a lecturas públicas. |
 | RF-16 | S | Auditoría de cargas. | `carga_datos` con el usuario, el SHA-256 y los conteos. |
+| RF-16b | M | Verificar predicciones anteriores. | Al conocerse el SPI-3 real de un mes, cada predicción con ese `fecha_objetivo` guarda `spi3_real`, `sequia_real` (SPI-3 ≤ −1), `acierto` y `verificado_en`. ⏳ Cerrar la alerta asociada (RF-06) aún no está implementado. |
 
 ### Modelos (owner) — ver [M7](modulos/M7-ranuras-modelo-metricas.md)
 
@@ -40,6 +42,8 @@ de seguridad están en [06-seguridad.md](06-seguridad.md) (`SEG-xx`).
 | RF-17 | M | Registrar una versión con los SHA-256 de `.pkl` y `.json`. | `POST /admin/modelos`; versión duplicada → 409. |
 | RF-18 | M | Activar una versión **en una ranura** (`estandar` o `mejor`). | El backend llama a `/model/reload` del contenedor de esa ranura con los hashes; si lo acepta, se actualiza `asignacion_modelo`; opcionalmente regenera. |
 | RF-19 | S | Consultar modelos y su sincronización. | `GET /admin/modelos`, `GET /admin/modelo` (por ranura). |
+| RF-19b | M | Reentrenar con versionado (ADR-33). | `POST /admin/modelos/reentrenar` (`modelos:gestionar`, solo a pedido del owner): entrena con 1993–2014 + meses ≥ 2026, elige algoritmo y umbral en 2015–2019, evalúa en 2020–2025 (intacto). Registra la versión siguiente (`vN`) con sus SHA-256 y la activa en `estandar` **solo si su F1 en prueba no es menor** que el del modelo activo. |
+| RF-19c | M | Desempeño real (público). | `GET /desempeno?desde=YYYY-MM` (por defecto 2026-01): predicho vs. real de las predicciones t+1 verificadas, con F1, recall, precisión, exactitud balanceada y matriz; los escenarios se informan aparte. |
 
 ### Servicio de inferencia (red interna)
 
@@ -49,7 +53,8 @@ de seguridad están en [06-seguridad.md](06-seguridad.md) (`SEG-xx`).
 | RF-21 | M | Información del modelo. | `GET /model/info`. |
 | RF-22 | M | Verificación SHA-256 antes de `joblib.load`. | Si no coincide → 422 y se conserva el modelo anterior. |
 | RF-23 | M | Cambio atómico de modelo. | Se valida el JSON, `predict_proba` y la versión de scikit-learn. |
-| RF-24 | M | Cualquier clasificador scikit-learn. | LR, árbol y MLP como `Pipeline`. |
+| RF-24 | M | Cualquier clasificador scikit-learn. | Logística, árbol o Random Forest como `Pipeline` (el modelo final del notebook es un árbol, umbral 0,55, 17 variables). |
+| RF-25 | M | Entrenar una versión nueva. | `POST /model/train` (`X-Token-Interno`): repite el procedimiento del notebook, escribe `{version}.pkl` + `.json` y devuelve métricas por conjunto y los SHA-256; nunca sobrescribe una versión existente. No la activa. |
 
 ## 2. Requisitos funcionales — módulos de negocio
 
@@ -140,7 +145,7 @@ de seguridad están en [06-seguridad.md](06-seguridad.md) (`SEG-xx`).
 | RNF-02 | Carga | 100 usuarios concurrentes, error < 1 %. | k6, 5 min |
 | RNF-03 | Estrés | Punto de quiebre y recuperación. | k6, rampa hasta 400 VUs |
 | RNF-04 | Calidad | Cobertura ≥ 70 % por servicio. | `--cov-fail-under=70` |
-| RNF-05 | Mantenibilidad | Hexagonal: el dominio no importa infraestructura. | `test_arquitectura.py` |
+| RNF-05 | Mantenibilidad | Hexagonal: el dominio no importa infraestructura; la aplicación no importa adaptadores. | `backend/tests/unit/test_arquitectura.py` |
 | RNF-06 | Mantenibilidad | `ruff` sin errores; tipado. | CI |
 | RNF-07 | Caché | Redis con TTL configurable; si Redis cae, se sirve desde PostgreSQL. | Integración |
 | RNF-08 | CDN | `public` + ETag en las rutas públicas; `private, no-store` en todo lo autenticado; **una URL = una sola variante**. | `test_cabeceras_cache.py` |
@@ -148,7 +153,7 @@ de seguridad están en [06-seguridad.md](06-seguridad.md) (`SEG-xx`).
 | RNF-10 | Observabilidad | Logs JSON con `request_id`, sin secretos ni datos personales (teléfonos y emails enmascarados). | `test_logs.py` |
 | RNF-11 | Portabilidad | `docker compose --profile dev up` levanta todo. | README + CI |
 | RNF-12 | Intercambiabilidad | Cambiar de modelo no toca el backend. | Contrato con dos modelos |
-| RNF-13 | Reproducibilidad | SPI coherente con el notebook (± 0,01). | `test_spi_referencia.py` |
+| RNF-13 | Reproducibilidad | SPI y las 17 variables coherentes con el notebook (± 0,01); el modelo servido reproduce sus resultados. | `shared/.../test_variables_modelo.py` (paridad con el notebook) · `scripts/entrenar_v1.py` |
 | RNF-20 | Rate limiting | Límite por plan, por API key y por IP, con GCRA en Redis; 429 + `Retry-After` + `RateLimit-*`. | `test_rate_limit.py`, k6 |
 | RNF-21 | CDN | DNS, SSL Full (strict) y CDN en Cloudflare; subdominio `api.`; reglas de bypass para rutas autenticadas. | Checklist en `docs/cloudflare.md` |
 | RNF-22 | Caché HTTP local | Varnish opcional (perfil `varnish`) que no cachea solicitudes autenticadas. | `test_varnish.py` |
@@ -160,6 +165,7 @@ de seguridad están en [06-seguridad.md](06-seguridad.md) (`SEG-xx`).
 ## 4. Restricciones
 
 - Python 3.12, FastAPI, SQLAlchemy 2 + Alembic, PostgreSQL 16 + PostGIS, Redis, Docker.
-- El frontend queda **fuera de alcance** en esta fase.
+- Frontend React (ADR-35): consulta, carga mensual, desempeño y reentrenamiento contra la API. Las
+  pantallas de suscripción, pago, ENSO, API keys y mapa distrital quedan como trabajo futuro.
 - Pagos y notificaciones **simulados**: no se cobra dinero real ni se envían SMS o WhatsApp reales.
 - 12 estaciones SENAMHI de Ayacucho; datos de entrada diarios; análisis mensual.

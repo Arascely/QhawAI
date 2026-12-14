@@ -149,7 +149,10 @@ paths:
       tags: [predicciones]
       operationId: listarPrediccionesPorMes
       summary: Predicciones de todas las estaciones para un mes objetivo, ranura estándar (RF-03)
-      description: Nunca llama al ml-service.
+      description: |
+        Nunca llama al ml-service. `predicciones` son los pronósticos t+1 del mes; `escenarios` son
+        las predicciones t+2 y t+3 de la última `fecha_base` (lluvia futura = climatología, ADR-34):
+        se muestran como escenario, nunca como pronóstico.
       parameters:
         - $ref: '#/components/parameters/FechaObjetivo'
         - $ref: '#/components/parameters/IfNoneMatch'
@@ -194,6 +197,31 @@ paths:
         '404': { $ref: '#/components/responses/NoEncontrado' }
 
   # ───────────────────────── Mapa ─────────────────────────
+  /desempeno:
+    get:
+      tags: [predicciones]
+      operationId: desempenoReal
+      summary: Desempeño real del modelo en los meses nuevos (RF-19c)
+      description: |
+        Predicho vs. real de las predicciones t+1 ya verificadas (CU-29) desde `desde`
+        (por defecto 2026-01). Los escenarios t+2/t+3 se resumen aparte en `metricas_escenarios`.
+      parameters:
+        - name: desde
+          in: query
+          schema: { $ref: '#/components/schemas/Mes' }
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Métricas y filas verificadas
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPublico' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DesempenoReal' }
+        '304': { $ref: '#/components/responses/NoModificado' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
   /mapa/provincias:
     get:
       tags: [mapa]
@@ -865,11 +893,14 @@ paths:
     post:
       tags: [admin]
       operationId: cargarDatos
-      summary: Cargar datos diarios SENAMHI desde CSV (RF-08 a RF-13)
+      summary: Confirmar la carga de datos diarios (RF-08 a RF-16b)
       description: |
-        Rechaza archivos ya cargados (SHA-256). Hace *upsert* de los días (`S/D` y `-888` → nulo),
-        reagrega por días válidos, recalcula SPI-3/6, genera predicciones de ambas ranuras con el ajuste
-        ENSO, precalcula el mapa, notifica e invalida la caché.
+        Acepta el **CSV mensual del SENAMHI** (se detecta por la primera línea «Estación: … - Código: …
+        - Periodo: AAAA-MM») o el CSV diario genérico (specs/03 §4). Rechaza archivos ya cargados
+        (SHA-256). Hace *upsert* de los días (`S/D` → nulo; `-888` → 0 solo en la precipitación),
+        reagrega por días válidos (suma), calcula SPI-3/6 con los parámetros fijos, verifica las
+        predicciones anteriores, genera t+1 y escenarios de ambas ranuras con el ajuste ENSO,
+        precalcula el mapa, notifica e invalida la caché.
       security:
         - oauth2: ['datos:cargar']
       requestBody:
@@ -886,7 +917,7 @@ paths:
                   description: CSV UTF-8, máximo 10 MB
                 estacion_codigo:
                   type: string
-                  description: Obligatorio solo si el CSV no trae la columna `estacion_codigo`
+                  description: Solo CSV genérico sin la columna `estacion_codigo` (el del SENAMHI la trae en la línea 1)
       responses:
         '200':
           description: Carga procesada (puede incluir filas rechazadas)
@@ -898,7 +929,7 @@ paths:
         '401': { $ref: '#/components/responses/NoAutenticado' }
         '403': { $ref: '#/components/responses/Prohibido' }
         '409':
-          description: El archivo ya fue cargado (mismo SHA-256)
+          description: El archivo ya fue cargado (mismo SHA-256) o faltan los parámetros SPI (`sin-parametros-spi`)
           content:
             application/problem+json:
               schema:
@@ -907,6 +938,39 @@ paths:
                   - type: object
                     properties:
                       carga_id_previa: { type: integer }
+        '413': { $ref: '#/components/responses/DemasiadoGrande' }
+        '422': { $ref: '#/components/responses/Invalido' }
+
+  /admin/datos/previsualizar:
+    post:
+      tags: [admin]
+      operationId: previsualizarCarga
+      summary: Resumen del CSV mensual del SENAMHI antes de confirmar (RF-08b)
+      description: No guarda nada. Valida estación, periodo, fechas y rangos, y calcula el mes.
+      security:
+        - oauth2: ['datos:cargar']
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archivo]
+              properties:
+                archivo:
+                  type: string
+                  contentMediaType: text/csv
+                  description: CSV mensual del SENAMHI, UTF-8, máximo 10 MB
+      responses:
+        '200':
+          description: Resumen
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VistaPreviaCarga' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
         '413': { $ref: '#/components/responses/DemasiadoGrande' }
         '422': { $ref: '#/components/responses/Invalido' }
 
@@ -1045,6 +1109,31 @@ paths:
         '401': { $ref: '#/components/responses/NoAutenticado' }
         '403': { $ref: '#/components/responses/Prohibido' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
+        '502': { $ref: '#/components/responses/ErrorModelo' }
+        '503': { $ref: '#/components/responses/MLNoDisponible' }
+
+  /admin/modelos/reentrenar:
+    post:
+      tags: [admin]
+      operationId: reentrenarModelo
+      summary: Entrenar la versión siguiente y activarla solo si su F1 no es menor (RF-19b)
+      description: |
+        Solo a pedido del owner (nunca automático). Entrena con 1993–2014 + meses ≥ 2026, elige
+        algoritmo y umbral en 2015–2019 y evalúa en 2020–2025 (`POST /model/train` del ml-service
+        `estandar`). Registra la versión `vN` con sus SHA-256 y, si su F1 en prueba no es menor que el
+        del modelo activo, la activa en la ranura `estandar`.
+      security:
+        - oauth2: ['modelos:gestionar']
+      responses:
+        '200':
+          description: Versión entrenada (activada o no)
+          headers:
+            Cache-Control: { $ref: '#/components/headers/CacheControlPrivado' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultadoReentrenamiento' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/Prohibido' }
         '502': { $ref: '#/components/responses/ErrorModelo' }
         '503': { $ref: '#/components/responses/MLNoDisponible' }
 
@@ -1583,6 +1672,11 @@ components:
             umbral: { type: number, minimum: 0, maximum: 1 }
             modelo_version: { type: string }
             ranura: { $ref: '#/components/schemas/Ranura' }
+            horizonte: { type: integer, minimum: 1, maximum: 3, description: 'fecha_objetivo = fecha_base + horizonte meses' }
+            es_escenario: { type: boolean, description: 'true si horizonte > 1 (lluvia futura = climatología)' }
+            sequia_real: { type: ['boolean', 'null'], description: 'SPI-3 real ≤ −1; null hasta verificar' }
+            spi3_real: { type: ['number', 'null'] }
+            acierto: { type: ['boolean', 'null'], description: 'es_sequia = sequia_real' }
             creado_en: { type: string, format: date-time }
     PrediccionConObservado:
       allOf:
@@ -1611,6 +1705,11 @@ components:
         enso: { $ref: '#/components/schemas/InfoENSO' }
         predicciones:
           type: array
+          description: Pronósticos t+1 del mes
+          items: { $ref: '#/components/schemas/Prediccion' }
+        escenarios:
+          type: array
+          description: t+2 y t+3 de la última fecha_base (es_escenario = true)
           items: { $ref: '#/components/schemas/Prediccion' }
     HistorialPredicciones:
       type: object
@@ -1919,7 +2018,7 @@ components:
         motivo: { type: string }
     ResumenCarga:
       type: object
-      required: [carga_id, sha256, filas_leidas, filas_insertadas, filas_actualizadas, filas_rechazadas, valores_nulos, rechazos, meses_recalculados, meses_nulos, estaciones_afectadas, estaciones_recalibradas, predicciones]
+      required: [carga_id, sha256, filas_leidas, filas_insertadas, filas_actualizadas, filas_rechazadas, valores_nulos, rechazos, meses_recalculados, meses_nulos, estaciones_afectadas, predicciones]
       properties:
         carga_id: { type: integer }
         sha256: { $ref: '#/components/schemas/Sha256' }
@@ -1937,10 +2036,47 @@ components:
         estaciones_afectadas:
           type: array
           items: { type: integer }
-        estaciones_recalibradas:
-          type: array
-          items: { type: integer }
+        spi3:
+          type: object
+          description: SPI-3 calculado de los meses cargados (`YYYY-MM` → valor; solo meses con SPI)
+          additionalProperties: { type: number }
+        predicciones_verificadas: { type: integer, description: Predicciones anteriores con su dato real (CU-29) }
         predicciones: { type: string, enum: [generadas, pendientes] }
+    VistaPreviaCarga:
+      type: object
+      required: [sha256, duplicado, estacion, periodo, dias_en_mes, dias_con_lluvia_valida, minimo_dias_validos, mes_valido, rechazos]
+      properties:
+        sha256: { $ref: '#/components/schemas/Sha256' }
+        duplicado: { type: boolean, description: El mismo archivo ya se cargó (confirmar daría 409) }
+        estacion:
+          type: object
+          properties:
+            id: { type: integer }
+            codigo: { type: string }
+            nombre: { type: string }
+        nombre_en_archivo: { type: string }
+        periodo: { $ref: '#/components/schemas/Mes' }
+        dias_en_mes: { type: integer }
+        filas_leidas: { type: integer }
+        filas_validas: { type: integer }
+        dias_con_lluvia_valida: { type: integer }
+        dias_sin_dato: { type: integer }
+        minimo_dias_validos: { type: integer, description: 'ceil(0,9 × días del mes)' }
+        mes_valido: { type: boolean }
+        precipitacion_mes_mm: { type: ['number', 'null'], description: Suma de los días válidos (null si el mes no es válido) }
+        temp_max_media_c: { type: ['number', 'null'] }
+        temp_min_media_c: { type: ['number', 'null'] }
+        humedad_media: { type: ['number', 'null'] }
+        valores_888: { type: integer, description: 'Celdas -888 de precipitación convertidas a 0' }
+        sin_dato:
+          type: object
+          description: Columna → celdas nulas
+          additionalProperties: { type: integer }
+        rechazos:
+          type: array
+          items: { $ref: '#/components/schemas/FilaRechazada' }
+        reemplaza: { type: boolean, description: Ya hay un mes guardado para esa estación y periodo }
+        origen_previo: { type: ['string', 'null'], enum: [historico, carga, null] }
     ResultadoGeneracion:
       type: object
       required: [por_ranura]
@@ -2054,6 +2190,7 @@ components:
         recall: { type: ['number', 'null'] }
         f1: { type: ['number', 'null'] }
         exactitud: { type: ['number', 'null'] }
+        exactitud_balanceada: { type: ['number', 'null'] }
         brier: { type: ['number', 'null'] }
         roc_auc: { type: ['number', 'null'] }
     MetricasModelos:
@@ -2078,6 +2215,69 @@ components:
               por_estacion:
                 type: object
                 additionalProperties: { $ref: '#/components/schemas/MetricasClasificacion' }
+
+    DesempenoReal:
+      type: object
+      required: [desde, metricas, filas]
+      properties:
+        desde: { $ref: '#/components/schemas/Mes' }
+        modelo_version: { type: ['string', 'null'] }
+        metricas: { $ref: '#/components/schemas/MetricasClasificacion' }
+        metricas_escenarios:
+          type: object
+          description: Horizonte ("2", "3") → métricas
+          additionalProperties: { $ref: '#/components/schemas/MetricasClasificacion' }
+        filas:
+          type: array
+          items:
+            type: object
+            required: [estacion_id, estacion, fecha_base, mes, horizonte, probabilidad, predicho, real, acierto]
+            properties:
+              estacion_id: { type: integer }
+              estacion: { type: string }
+              fecha_base: { $ref: '#/components/schemas/Mes' }
+              mes: { $ref: '#/components/schemas/Mes' }
+              horizonte: { type: integer }
+              es_escenario: { type: boolean }
+              probabilidad: { type: number }
+              umbral: { type: number }
+              predicho: { type: boolean }
+              real: { type: boolean }
+              spi3_real: { type: number }
+              acierto: { type: boolean }
+              modelo_version: { type: string }
+    MetricasConjunto:
+      type: object
+      properties:
+        f1: { type: ['number', 'null'] }
+        recall: { type: ['number', 'null'] }
+        exactitud_balanceada: { type: ['number', 'null'] }
+        n: { type: integer }
+    ResultadoReentrenamiento:
+      type: object
+      required: [version, algoritmo, umbral, metricas, activado, motivo]
+      properties:
+        version: { $ref: '#/components/schemas/NombreVersion' }
+        algoritmo: { type: string }
+        umbral: { type: number }
+        metricas:
+          type: object
+          required: [entrenamiento, validacion, prueba]
+          properties:
+            entrenamiento: { $ref: '#/components/schemas/MetricasConjunto' }
+            validacion: { $ref: '#/components/schemas/MetricasConjunto' }
+            prueba: { $ref: '#/components/schemas/MetricasConjunto' }
+        activo_anterior: { type: ['string', 'null'] }
+        metricas_activo_prueba:
+          oneOf:
+            - $ref: '#/components/schemas/MetricasConjunto'
+            - type: 'null'
+        activado: { type: boolean }
+        motivo: { type: string }
+        filas:
+          type: object
+          additionalProperties: { type: integer }
+        modelo: { type: string, description: Versión activa en `estandar` tras la operación }
 
     # ── Admin: negocio ──
     MetricasNegocio:

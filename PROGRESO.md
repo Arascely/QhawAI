@@ -38,22 +38,27 @@
   en modo API contra `scripts/servidor_local.py` (login, recarga con sesión, escenarios, carga
   WAYLLAPAMPA 2026-02, desempeño).
 
+## Auditoría y correcciones (2026-12-14)
+
+Se revisó el proyecto contra las specs. Corregido:
+- **Docker:** `ml-estandar` puede escribir en `ml-service/models` (Reentrenar); `openpyxl` en el
+  lockfile del backend (`importar-historico` fallaba en el contenedor).
+- **`-888` = 0 solo en la lluvia**; en temperatura y humedad es nulo (antes 0 °C / 0 %).
+- **Pruebas de integración** al día con el ciclo mensual (`test_pipeline_sql.py`), checks de la
+  migración 0002 y contrato `/model/train` (este último sí corre sin Docker).
+- **`test_arquitectura.py`** (RNF-05): dominio, aplicación y `shared` sin dependencias prohibidas.
+- **Specs y OpenAPI** alineadas con lo construido (RF-08…RF-25, CU-29, CU-30, 03 §1-§5, ADR-36,
+  S-3/S-7/S-8 resueltos); el contrato coincide con las rutas reales salvo el PDF (no implementado).
+- **Firma SSH** (`scripts/configurar_firma.sh`) y `configurar_proteccion.sh` con merge solo por squash.
+- «Acerca del proyecto»: autora Grissel Rodriguez.
+
 ## Siguiente paso exacto
 
-1. Probar la migración `0002_ciclo_mensual` y el repositorio SQL contra PostgreSQL (CI o Docker).
-2. Backend para lo que en modo API aún no existe: gestión de usuarios, cambio de contraseña y
-   edición de estaciones (hoy esta última queda en `localStorage`).
-
-Pendientes anteriores (siguen vigentes):
-
-1. **Subir a GitHub y ver la CI por primera vez** (nunca se ha ejecutado):
-   `gh repo create <dueño>/qhawai --private --source . --push` y abrir un PR de
-   `feat/implementacion-base` a `main`. Luego `./scripts/configurar_proteccion.sh <dueño>/qhawai`.
-   Lo primero a revisar en la CI son las **pruebas de integración** (`backend/tests/integracion/`),
-   que solo se pudieron escribir, no ejecutar, en esta máquina.
-2. **Levantar el stack con Docker** (`docker compose up -d --build` + `qhawai demo`) y probar el
-   frontend contra la API real (`E2E_API_REAL=1 npm run e2e`).
-3. Resolver los supuestos marcados ⚠️ abajo.
+1. **Subir a GitHub** (README, «Subir a GitHub») y revisar la primera ejecución de la CI, sobre todo
+   `pytest backend -m integracion` (PostgreSQL/PostGIS), que nunca se ha ejecutado.
+2. **Levantar el stack con Docker**: `docker compose up -d --build`, importar parámetros e histórico,
+   registrar y activar v1, y probar «Carga de datos» y «Reentrenar» contra PostgreSQL.
+3. Lo demás queda como trabajo futuro (README, «Trabajo futuro»).
 
 ## Hecho (detalle)
 
@@ -129,6 +134,9 @@ frontend 14 E2E ✔ (repetidas 4 veces, 56/56). Se omiten 19 de integración por
 - **k6**: scripts listos; no se corrió la carga (necesita el stack levantado).
 
 ### Funcionalidad de las specs aún no implementada
+- Cerrar la alerta al verificar su predicción (RF-06): la verificación guarda el real, pero ninguna
+  alerta pasa a `cerrada`.
+- Commits sin firmar: el historial actual no tiene firma (el script ya está; ver SEG-20).
 - Reporte PDF (RF-78, `/reportes/zonas.pdf`): ReportLab ya es dependencia, falta el caso de uso.
 - Job `LimpiarTokens` (refresh/verificaciones vencidos); purga de CDN probada solo con `CdnNulo`.
 - `GET /admin/suscripciones` y `/admin/pagos` sin paginación real (devuelven todo).
@@ -137,7 +145,10 @@ frontend 14 E2E ✔ (repetidas 4 veces, 56/56). Se omiten 19 de integración por
 - `docs/cloudflare.md` (checklist de DNS/SSL/caché) y el dominio (D-8).
 
 ### Supuestos ⚠️ que necesitan una decisión del equipo
-- **S-12 y S-9 ✅ resueltos:** `-888 → 0`; el mes es la suma de los días válidos (`MODO_AGREGACION=sumar`).
+- **S-12 y S-9 ✅ resueltos:** `-888 → 0` en la lluvia (nulo en temperatura y humedad); el mes es
+  la suma de los días válidos (`MODO_AGREGACION=sumar`).
+- **S-3, S-7, S-8 ✅ resueltos (2026-12-14):** formato real del CSV SENAMHI, SPI con los parámetros y
+  la fórmula del notebook, mes cíclico = t.
 - **S-11 ✅ resuelto (2026-12-14):** el modelo se reentrena en Qhawai con 1.9.1 (v1); el
   `modelo_sequia.joblib` de Colab (1.6.1) queda solo como referencia.
 - **SPI del ciclo mensual:** usa los parámetros fijos de `spi_params.json` (fórmula del notebook).

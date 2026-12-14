@@ -41,6 +41,9 @@ Cada servicio sigue **arquitectura hexagonal**: `dominio/` → `aplicacion/` (ca
 ## Correr todo en local
 
 Requisitos: Docker Desktop (o Docker Engine + Compose v2) y Node ≥ 20 para el frontend.
+En Linux, `ml-service/models/` debe ser escribible por el UID 10001 del contenedor (Reentrenar guarda
+ahí las versiones nuevas) sin quitarte tus permisos: `setfacl -m u:10001:rwx ml-service/models`.
+En Docker Desktop (Windows/macOS) no hace falta.
 
 ```bash
 cp .env.example .env               # reemplaza los valores "cambiar-..." (los hashes de modelos ya vienen)
@@ -90,7 +93,9 @@ Luego registra v1 (`POST /admin/modelos` con los SHA-256 que imprime `entrenar_v
 ```bash
 python -m venv .venv && source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e "shared/qhawai_features[dev]" -e "backend[dev]" -e "ml-service[dev]"
-pytest shared/qhawai_features && pytest ml-service && pytest backend   # integración: requiere Docker
+pytest shared/qhawai_features && pytest ml-service
+pytest backend -m "not integracion"                                    # unitarias + API
+pytest backend -m integracion                                          # PostgreSQL/PostGIS: requiere Docker
 ruff check . && python scripts/verificar_fijado.py
 cd frontend && npx playwright install chromium && npm run e2e
 k6 run -e ESCENARIO=carga tests-load/predicciones.js                    # ver tests-load/README.md
@@ -103,3 +108,27 @@ modelos verificado antes de deserializar, SHA-256 de CSV contra duplicados, Argo
 scopes + refresh rotado, webhooks HMAC-SHA256, actions por SHA, imágenes por digest, lockfiles con
 hashes. Commits firmados y protección de `main`: [CONTRIBUTING.md](CONTRIBUTING.md) y
 `scripts/configurar_proteccion.sh`.
+
+## Subir a GitHub (una vez)
+
+```bash
+SUBIR_A_GITHUB=1 ./scripts/configurar_firma.sh               # clave ed25519 + firma en este repo (SEG-20)
+gh repo create <dueño>/qhawai --private --source . --remote origin
+git push origin feat/implementacion-base:main                 # main = estado actual; la CI corre en este push
+./scripts/configurar_proteccion.sh <dueño>/qhawai             # desde aquí: main protegida, solo PR + squash
+```
+
+Desde entonces, cada cambio va en una rama nueva con PR hacia `main`. Lo primero a revisar en la
+primera ejecución de la CI son las pruebas de integración (`pytest backend -m integracion`), que aquí
+no se pudieron ejecutar sin Docker.
+
+## Trabajo futuro
+
+- Cerrar la alerta cuando se verifica su predicción (RF-06; la verificación ya guarda el dato real).
+- Reporte PDF (`/reportes/zonas.pdf`, RF-78), job `LimpiarTokens` y `docs/cloudflare.md`.
+- Pruebas E2E del sistema completo contra `docker compose` (`tests-e2e/`, RNF-26) y carga con k6.
+- Pantallas de suscripción, pago, ENSO, API keys y mapa distrital (el backend ya tiene sus endpoints).
+- Gestión de usuarios y cambio de contraseña en el backend (hoy solo en el modo demo del frontend).
+- Licencia comercial de las teselas satelitales de Esri antes de cobrar (S-14).
+- Entidades de dominio con sus reglas para `Estacion`, `MedicionMensual`, `Prediccion` y `Alerta`
+  (hoy son DTOs de los puertos; ver specs/03 §1).

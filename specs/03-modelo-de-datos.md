@@ -21,6 +21,7 @@ classDiagram
         +float? precipitacion_mm
         +float? temp_max_c
         +float? temp_min_c
+        +float? humedad_rel
     }
     class MedicionMensual {
         +int estacion_id
@@ -28,6 +29,7 @@ classDiagram
         +float? precipitacion_mm
         +int dias_validos
         +int dias_en_mes
+        +Origen origen
         +bool es_nulo()
     }
     class ParametroSPI {
@@ -60,12 +62,17 @@ classDiagram
         +int estacion_id
         +Mes fecha_base
         +Mes fecha_objetivo
+        +int horizonte
+        +bool es_escenario
         +float probabilidad_modelo
         +float riesgo_ajustado
         +bool ajuste_enso_aplicado
         +bool es_sequia
         +NivelRiesgo nivel_riesgo
         +str modelo_version
+        +bool? sequia_real
+        +float? spi3_real
+        +bool? acierto
     }
     class Alerta {
         +NivelAlerta nivel
@@ -87,33 +94,42 @@ classDiagram
     Prediccion "1" --> "0..1" Alerta
 ```
 
+> **Implementación:** `Mes`, las reglas del SPI y las 17 variables viven en `shared/qhawai_features`;
+> `Estacion`, `MedicionMensual`, `Prediccion`, `ModeloVersion` y `Alerta` son *dataclasses* de los
+> puertos (`backend/src/qhawai/aplicacion/puertos_datos.py`) y sus invariantes se aplican en los casos
+> de uso y en los `CHECK` de la BD. `backend/src/qhawai/dominio/` contiene Usuario, permisos,
+> suscripción/pago, ajuste ENSO e IDW. `test_arquitectura.py` comprueba que dominio y aplicación no
+> importan infraestructura.
+
 ### Reglas e invariantes
 
 | Entidad / VO | Regla |
 |---|---|
 | `Mes` (VO) | Día 1; `siguiente()`, `anterior(n)`; se serializa `YYYY-MM`; `dias()` = días del calendario (bisiestos incluidos). |
-| `MedicionDiaria` | `precipitacion_mm` nulo o ≥ 0; fecha ≥ `PERIODO_UTIL_INICIO` y no futura; única por `(estacion_id, fecha)`. |
-| `MedicionMensual` | `dias_validos ≤ dias_en_mes`; `precipitacion_mm` es `NULL` ⇔ `dias_validos / dias_en_mes < MIN_FRACCION_DIAS_VALIDOS`; si no, = suma de los días válidos. |
-| `ParametroSPI` | `escala ∈ {3, 6}`; `mes_calendario ∈ 1..12`; `0 ≤ prob_cero < 1`; `alfa, beta > 0`; calibrado solo con ventanas que terminan en 1993-01…2014-12. |
-| `SPI` | Valor acotado a `[-3.5, 3.5]`; categoría derivada (tabla del README); `es_sequia() ⇔ escala = 3 ∧ valor ≤ -1`. |
-| `ModeloVersion` | `estado ∈ {registrado, en_uso, retirado}`; hashes = 64 hex minúsculas. Las ranuras `estandar` y `mejor` se asignan en `asignacion_modelo` (M7). |
-| `Prediccion` | `fecha_objetivo = fecha_base.siguiente()`; `0 ≤ p ≤ 1`; `es_sequia ⇔ probabilidad_modelo ≥ umbral`; `probabilidad_modelo ≤ riesgo_ajustado ≤ 1` (M4); `nivel_riesgo` derivado de `riesgo_ajustado`. |
-| `Alerta` | Solo si `nivel_riesgo ∈ {vigilancia, alerta}`: `alerta` si `riesgo_ajustado ≥ CORTE_ALERTA` (0,7), `vigilancia` si `≥ umbral`; `activa` → `cerrada` al conocerse el SPI-3 observado. |
+| `MedicionDiaria` | `precipitacion_mm` nulo o ≥ 0 (`-888` = traza = 0); `temp_*` y `humedad_rel` nulas si `S/D` o `-888`; `humedad_rel ∈ [0, 100]`; fecha ≥ `PERIODO_UTIL_INICIO` y no futura; única por `(estacion_id, fecha)`. |
+| `MedicionMensual` | `dias_validos ≤ dias_en_mes`; `precipitacion_mm` es `NULL` ⇔ `dias_validos / dias_en_mes < MIN_FRACCION_DIAS_VALIDOS` (0,9); si no, = suma de los días válidos redondeada a 1 decimal (S-9). `origen ∈ {historico, carga}`. |
+| `ParametroSPI` | `escala ∈ {3, 6}`; `mes_calendario ∈ 1..12`; `0 ≤ prob_cero < 1`; `alfa, beta > 0`. Se **importan** de `spi_params.json` (ajuste 1993-01…2014-12 del notebook) y no se reajustan (ADR-32). |
+| `SPI` | Se calcula sin acotar (variables del modelo); se **guarda** acotado a `[-3.5, 3.5]` y con 3 decimales; categoría derivada (tabla del README); `es_sequia() ⇔ escala = 3 ∧ valor ≤ -1`. |
+| `ModeloVersion` | `estado ∈ {registrado, en_uso, retirado}`; hashes = 64 hex minúsculas; versiones `v1`, `v2`… (las nuevas las crea el reentrenamiento, nunca se sobrescriben). Las ranuras `estandar` y `mejor` se asignan en `asignacion_modelo` (M7). |
+| `Prediccion` | `fecha_objetivo = fecha_base + horizonte` meses, `horizonte ∈ 1..3`, `es_escenario ⇔ horizonte > 1` (ADR-34); `0 ≤ p ≤ 1`; `es_sequia ⇔ probabilidad_modelo ≥ umbral`; `probabilidad_modelo ≤ riesgo_ajustado ≤ 1` (M4); `nivel_riesgo` derivado de `riesgo_ajustado`. Verificada: `sequia_real ⇔ spi3_real ≤ −1`; `acierto ⇔ es_sequia = sequia_real`. |
+| `Alerta` | Solo para `horizonte = 1` y si `nivel_riesgo ∈ {vigilancia, alerta}`: `alerta` si `riesgo_ajustado ≥ CORTE_ALERTA` (0,7), `vigilancia` si `≥ umbral`; `activa` → `cerrada` al conocerse el SPI-3 observado (⏳ cierre pendiente, RF-06). |
 | `Usuario` | Ver [M1](modulos/M1-usuarios-roles.md): roles `owner`, `agricultor`, `empresa`; contraseña solo como hash Argon2id. |
 
 ## 2. Procesamiento de datos
 
 ```mermaid
 flowchart LR
-    CSV[CSV diario SENAMHI] -->|S/D, -888 → nulo| D[(medicion_diaria)]
-    D -->|días válidos / días del mes ≥ 0,9| M[(medicion_mensual)]
-    M -->|ventanas 1993–2014| P[(parametro_spi)]
+    CSV[CSV mensual SENAMHI] -->|S/D → nulo; -888 → 0 solo en lluvia| D[(medicion_diaria)]
+    D -->|días válidos / días del mes ≥ 0,9 → suma| M[(medicion_mensual)]
+    J[spi_params.json<br/>ajuste 1993–2014] -->|importar una vez| P[(parametro_spi)]
     M --> S[(spi 3 y 6)]
     P --> S
-    S --> F[ConstructorFeatures]
+    S -->|SPI-3 real| V[verificar predicciones<br/>sequia_real, acierto]
+    V --> PR
+    S --> F[17 variables<br/>variables_modelo.py]
     M --> F
-    F -->|POST /predict| ML[[ml-service]]
-    ML --> PR[(prediccion)] --> AL[(alerta)]
+    F -->|POST /predict: t+1 y escenarios t+2, t+3| ML[[ml-service]]
+    ML --> PR[(prediccion)] -->|solo t+1| AL[(alerta)]
 ```
 
 ### 2.1 Agregación diaria → mensual (servicio de dominio `AgregadorMensual`)
@@ -121,18 +137,25 @@ flowchart LR
 2. `dias_en_mes = calendario(m)`; `dias_validos = |{fechas con precipitación no nula}|`. Los días ausentes del archivo cuentan como faltantes.
 3. Si `dias_validos / dias_en_mes < MIN_FRACCION_DIAS_VALIDOS` → mes nulo. Si no → `Σ precipitación de días válidos`.
 
-### 2.2 Calibración SPI (servicio de dominio `CalibradorSPI`)
+### 2.2 Parámetros SPI fijos (ADR-32)
+1. Los parámetros (`alfa`, `beta`, `prob_cero` por estación × escala × mes calendario) son los del
+   notebook, ajustados **solo** con las ventanas que terminan en 1993-01…2014-12, y llegan en
+   `ml-service/models/spi_params.json` (fuera de git).
+2. `qhawai importar-parametros-spi spi_params.json` los guarda en `parametro_spi`. Se hace una vez.
+3. Ninguna carga los reajusta: un mes nuevo no cambia el SPI de los meses anteriores ni las variables
+   con que se entrenó el modelo. Sin parámetros, la carga se rechaza (`sin-parametros-spi`).
+
+> El calibrador MLE (`CalculadorSPIGammaMLE`, `shared/qhawai_features/spi.py`) se conserva para
+> datos sintéticos y pruebas; no interviene en el ciclo mensual.
+
+### 2.3 Cálculo SPI (`variables_modelo.spi_gamma`, igual que el notebook)
 1. Suma móvil `X_k(m) = Σ P(m−k+1 … m)`; nula si algún mes de la ventana es nulo.
-2. Para cada `mes_calendario`, se toman los `X_k` no nulos cuyo mes final esté en **1993-01…2014-12**.
-3. `prob_cero = #(X = 0) / n`; `alfa, beta` = ajuste gamma (MLE, `loc = 0`) sobre los valores > 0.
-4. Si `n < MIN_MUESTRAS_CALIBRACION` o hay menos de 3 valores > 0, ese mes calendario queda sin parámetros (SPI no calculable).
+2. `H(x) = q + (1 − q)·G(x; α, β)`, recortada a `[1e-6, 1 − 1e-6]`; `SPI = Φ⁻¹(H(x))`.
+3. Las variables del modelo usan ese valor sin acotar; la tabla `spi` lo guarda acotado a ±3,5 con 3 decimales.
 
-### 2.3 Cálculo SPI (servicio de dominio `CalculadoraSPI`)
-`H(x) = q + (1 − q)·G(x; α, β)` y `SPI = Φ⁻¹(H(x))`, acotado a ±3,5.
-
-> Las funciones numéricas (`gamma.fit`, `gamma.cdf`, `norm.ppf`) se inyectan a través de un puerto
-> `DistribucionPort` cuya implementación usa `scipy`, para que el dominio no dependa de `scipy`.
-> **El método debe coincidir con el del notebook de entrenamiento** (ver S-7 en [04](04-decisiones.md)).
+> `scipy` (`gamma.cdf`, `norm.ppf`) se usa solo en `shared/qhawai_features`; ni el dominio ni la
+> aplicación del backend lo importan directamente (`test_arquitectura.py`). El método coincide con
+> el del notebook: `test_variables_modelo.py` compara contra valores del notebook (S-7 resuelto).
 
 ## 3. Esquema relacional (PostgreSQL 16 + PostGIS)
 
@@ -203,6 +226,7 @@ importes son enteros en céntimos; las fechas y horas son `TIMESTAMPTZ` en UTC.
 | fecha | `DATE` | NOT NULL, `CHECK (fecha >= '1993-01-01')` |
 | precipitacion_mm | `NUMERIC(6,1)` | NULL, `CHECK (>= 0)` |
 | temp_max_c, temp_min_c | `NUMERIC(4,1)` | NULL |
+| humedad_rel | `NUMERIC(4,1)` | NULL, `CHECK BETWEEN 0 AND 100` (migración 0002) |
 | carga_id | `INT` | FK → carga_datos, NULL |
 | actualizado_en | `TIMESTAMPTZ` | NOT NULL DEFAULT now() |
 
@@ -216,6 +240,7 @@ PK **`(estacion_id, fecha)`** (sirve para buscar por rango).
 | precipitacion_mm | `NUMERIC(7,1)` | NULL (mes nulo), `CHECK (>= 0)` |
 | dias_validos | `SMALLINT` | NOT NULL, `CHECK (dias_validos BETWEEN 0 AND dias_en_mes)` |
 | dias_en_mes | `SMALLINT` | NOT NULL, `CHECK BETWEEN 28 AND 31` |
+| origen | `VARCHAR(10)` | NOT NULL DEFAULT 'carga', `CHECK IN ('historico','carga')` (0002) |
 | actualizado_en | `TIMESTAMPTZ` | NOT NULL DEFAULT now() |
 
 PK **`(estacion_id, fecha)`**.
@@ -229,7 +254,7 @@ PK **`(estacion_id, fecha)`**.
 | alfa, beta | `DOUBLE PRECISION` | NOT NULL, `> 0` |
 | prob_cero | `DOUBLE PRECISION` | NOT NULL, `[0, 1)` |
 | n_muestras | `SMALLINT` | NOT NULL |
-| periodo_desde, periodo_hasta | `DATE` | NOT NULL (1993-01-01, 2014-12-01) |
+| periodo_desde, periodo_hasta | `DATE` | NOT NULL (1993-01-01, 2014-12-01: periodo del ajuste importado) |
 | calculado_en | `TIMESTAMPTZ` | NOT NULL DEFAULT now() |
 
 PK **`(estacion_id, escala, mes_calendario)`**.
@@ -269,7 +294,9 @@ Qué versión ocupa cada ranura (`estandar`, `mejor`) se guarda en `asignacion_m
 | id | `BIGSERIAL` | PK |
 | estacion_id | `INT` | FK → estacion |
 | modelo_version_id | `INT` | FK → modelo_version |
-| fecha_base, fecha_objetivo | `DATE` | `CHECK (fecha_objetivo = fecha_base + INTERVAL '1 month')` |
+| fecha_base, fecha_objetivo | `DATE` | `CHECK (fecha_objetivo = fecha_base + horizonte · INTERVAL '1 month')` |
+| horizonte | `SMALLINT` | NOT NULL DEFAULT 1, `CHECK BETWEEN 1 AND 3` (0002) |
+| es_escenario | `BOOLEAN` | NOT NULL DEFAULT false, `CHECK (es_escenario = (horizonte > 1))` (0002) |
 | probabilidad_modelo | `NUMERIC(5,4)` | `CHECK BETWEEN 0 AND 1` |
 | riesgo_ajustado | `NUMERIC(5,4)` | `CHECK (riesgo_ajustado BETWEEN probabilidad_modelo AND 1)` |
 | ajuste_enso_aplicado | `BOOLEAN` | NOT NULL |
@@ -279,9 +306,12 @@ Qué versión ocupa cada ranura (`estandar`, `mejor`) se guarda en `asignacion_m
 | es_sequia | `BOOLEAN` | NOT NULL (`probabilidad_modelo ≥ umbral`) |
 | nivel_riesgo | `VARCHAR(10)` | `CHECK IN ('bajo','vigilancia','alerta')` |
 | umbral | `NUMERIC(5,4)` | NOT NULL (copiado del modelo en el momento de predecir) |
+| sequia_real, acierto | `BOOLEAN` | NULL hasta verificar (0002) |
+| spi3_real | `NUMERIC(6,3)` | NULL hasta verificar (0002) |
+| verificado_en | `TIMESTAMPTZ` | NULL hasta verificar (0002) |
 | creado_en, actualizado_en | `TIMESTAMPTZ` | NOT NULL |
 
-Índices: **`UNIQUE (estacion_id, fecha_objetivo, modelo_version_id)`**, `(fecha_objetivo, modelo_version_id)` y `(fecha_objetivo)`.
+Índices: **`UNIQUE (estacion_id, fecha_objetivo, modelo_version_id, horizonte)`** (0002), `(fecha_objetivo, modelo_version_id)` y `(fecha_objetivo)`.
 
 ### `alerta`
 | Columna | Tipo | Restricciones |
@@ -311,7 +341,34 @@ Definida en [M1 §6](modulos/M1-usuarios-roles.md#6-tablas). El owner se crea co
 | meses_recalculados, meses_nulos | `INT` | NOT NULL |
 | creado_en | `TIMESTAMPTZ` | NOT NULL DEFAULT now() |
 
-## 4. Formato CSV de carga (⚠ provisional hasta recibir filas reales)
+## 4. Formatos de carga
+
+### 4.1 CSV mensual del SENAMHI (pantalla «Carga de datos») — formato real
+
+Una estación y un mes por archivo, UTF-8 (se acepta BOM). Ejemplo completo en
+`backend/tests/fixtures/senamhi_wayllapampa_2026-02.csv`. Adaptador: `lector_senamhi.py`.
+
+```csv
+Estación: WAYLLAPAMPA - Código: 000664 - Periodo: 2026-02
+AÑO / MES / DÍA,TEMPERATURA MÁXIMA (°C),TEMPERATURA MÍNIMA (°C),HUMEDAD RELATIVA (%),PRECIPITACIÓN (mm/día)
+2026-02-01,20.3,13.0,80.4,1.3
+2026-02-02,S/D,S/D,S/D,S/D
+2026-02-03,21.0,12.4,78.0,-888
+Fuente: SENAMHI / DRD * ...
+Leyenda: * S/D = Sin Datos.
+```
+
+| Regla | Detalle |
+|---|---|
+| Línea 1 (metadatos) | No es dato. De ella salen el **código** de la estación y el **periodo** `AAAA-MM`; el nombre del archivo no se usa. Sin esa línea → 422. |
+| Columnas | Se reconocen por su texto (sin tildes ni mayúsculas); el orden no importa. |
+| `S/D` o vacío | Nulo en cualquier columna. |
+| `-888` | Traza de lluvia: **0 en la precipitación** (`VALOR_888=cero`, S-12); **nulo** en temperatura y humedad. |
+| Filas rechazadas (con número y motivo) | Fecha fuera del periodo, fecha repetida, precipitación fuera de [0, 500], temperatura fuera de [-30, 45] o mínima > máxima, humedad fuera de [0, 100]. |
+| Estación | Debe existir y estar activa (422 si no). |
+| Pie (`Fuente:`, `Leyenda:`) | Se ignora. |
+
+### 4.2 CSV diario genérico (varias estaciones; CLI `qhawai cargar-csv` y `POST /admin/datos`)
 
 UTF-8 (se acepta BOM), separador `,` o `;` (autodetectado), decimal `.`, con cabecera.
 
@@ -326,60 +383,63 @@ estacion_codigo,fecha,precipitacion_mm,temp_max_c,temp_min_c
 |---|---|---|
 | estacion_codigo | sí, salvo que venga como campo del formulario | estación activa existente |
 | fecha | sí (o `anio`,`mes`,`dia`) | fecha real, ≥ 1993-01-01, no futura, no repetida en el archivo |
-| precipitacion_mm | sí | `S/D`/`-888` → nulo; número ≥ 0 y ≤ 500 |
+| precipitacion_mm | sí | `S/D` → nulo; `-888` → 0 si `VALOR_888=cero`; número ≥ 0 y ≤ 500 |
 | temp_max_c, temp_min_c | no | `S/D`/`-888` → nulo; [-30, 45] |
 
-El `LectorCSVSenamhi` es un **adaptador de entrada**: si el formato real difiere, solo cambia ese adaptador.
+También acepta el Excel/CSV del expediente SENAMHI (`CODIGO, NOBRE, AÑO, MES, DIA, TMAX, TMIN, HR_M, PP`);
+el histórico 1993-2025 se siembra con `qhawai importar-historico` (`lector_historico.py`, mismas reglas).
 Estaciones: `db/seed/estaciones.csv` (`codigo,nombre,provincia,distrito,latitud,longitud,altitud_m`).
 
-## 5. Vector de features (catálogo canónico)
+## 5. Variables del modelo (17, notebook final)
 
-El backend calcula las features por **nombre canónico**. El JSON del modelo define **qué** features
-usa y **en qué orden** las recibió en el entrenamiento; el ml-service las reordena y renombra.
+Definidas una sola vez en `shared/qhawai_features/variables_modelo.py` y usadas igual para entrenar
+(`scripts/entrenar_v1.py`, reentrenamiento) y para predecir. Paridad con el notebook:
+`shared/qhawai_features/tests/test_variables_modelo.py`.
 
-| Nombre canónico | Cálculo |
+| Variable | Definición (estación, mes t) |
 |---|---|
-| `precip_t` | Precipitación mensual en t (mm) |
-| `precip_t1`, `precip_t2`, `precip_t3` | Precipitación en t−1, t−2, t−3 |
-| `spi3_t` | SPI-3 en t |
-| `spi6_t` | SPI-6 en t |
-| `mes_sin`, `mes_cos` | `sin(2π·mes/12)`, `cos(2π·mes/12)` con `mes` = mes de t (⚠ confirmar, S-8) |
-| `altitud_m`, `latitud`, `longitud` | Atributos de la estación |
+| `pp` | Lluvia del mes t (mm) |
+| `pp_l1`, `pp_l2`, `pp_l3` | Lluvia de t−1, t−2, t−3 |
+| `spi3`, `spi6` | SPI-3 y SPI-6 de t (parámetros fijos, §2.2) |
+| `spi3_l1` | SPI-3 de t−1 |
+| `dspi3` | `spi3 − spi3_l1` |
+| `anom2` | `(pp + pp_l1) − (clim_t + clim_l1)` |
+| `clim_t1` | Lluvia media del mes calendario t+1 (años ≤ 2014) |
+| `peso_t1` | `clim_t1 / (clim_l1 + clim_t + clim_t1)` |
+| `spi3_reg` | Media del SPI-3 de t de todas las estaciones con dato |
+| `mes_sin`, `mes_cos` | `sin(2π·mes/12)`, `cos(2π·mes/12)` con el mes de **t** (S-8 resuelto) |
+| `alt`, `lat`, `lon` | Altitud y coordenadas de la estación |
 
-Si alguna feature es nula (mes nulo o sin SPI), no se predice esa estación en esa fecha.
+`clim_*` es la climatología mensual con años ≤ 2014 (sin fuga de información). Si falta alguna
+variable (mes nulo o sin SPI), no se predice esa estación en esa fecha. Para los escenarios t+2 y
+t+3, la lluvia de los meses futuros se rellena con `clim` (ADR-34).
 
 ### JSON de metadatos del modelo (`models/{version}.json`)
+
+Lo escribe el ml-service al entrenar (`scripts/entrenar_v1.py` o «Reentrenar»). Ejemplo resumido de `v1.json`:
 
 ```json
 {
   "version": "v1",
-  "algoritmo": "LogisticRegression",
-  "sklearn_version": "1.5.2",
-  "umbral": 0.37,
-  "features": [
-    {"columna": "precip_t",  "canonico": "precip_t"},
-    {"columna": "precip_lag1", "canonico": "precip_t1"},
-    {"columna": "precip_lag2", "canonico": "precip_t2"},
-    {"columna": "precip_lag3", "canonico": "precip_t3"},
-    {"columna": "spi3",      "canonico": "spi3_t"},
-    {"columna": "spi6",      "canonico": "spi6_t"},
-    {"columna": "mes_sin",   "canonico": "mes_sin"},
-    {"columna": "mes_cos",   "canonico": "mes_cos"},
-    {"columna": "altitud",   "canonico": "altitud_m"},
-    {"columna": "latitud",   "canonico": "latitud"},
-    {"columna": "longitud",  "canonico": "longitud"}
-  ],
-  "metricas": {"f1": 0.63, "roc_auc": 0.91},
-  "entrenado_en": "2026-11-20",
-  "periodo_entrenamiento": ["1993-01", "2014-12"]
+  "algoritmo": "Árbol de decisión",
+  "sklearn_version": "1.9.1",
+  "umbral": 0.55,
+  "features": ["pp", "pp_l1", "pp_l2", "pp_l3", "spi3", "spi6", "spi3_l1", "dspi3", "anom2",
+               "clim_t1", "peso_t1", "spi3_reg", "mes_sin", "mes_cos", "alt", "lat", "lon"],
+  "mes_ciclico": "t",
+  "metricas": {"f1_prueba": 0.6355, "roc_auc_prueba": 0.9049, "...": "por conjunto"},
+  "division": {"entrenamiento": "1993-2014 + 2026 en adelante", "validacion": "2015-2019", "prueba": "2020-2025"},
+  "seleccion": {"Árbol de decisión": {"umbral": 0.55, "f1_validacion": "..."}},
+  "filas": {"entrenamiento": 2468, "validacion": 584, "prueba": 568}
 }
 ```
 
-- `features[].columna`: nombre exacto de la columna usada en `fit` (el `Pipeline` recibe un
-  `DataFrame` con esas columnas **en ese orden**). `canonico`: nombre del catálogo del backend.
-  Si se omite `canonico`, se asume igual a `columna`.
+- `features`: nombres exactos de las columnas usadas en `fit`, **en ese orden**. Cada elemento
+  puede ser un texto (columna = nombre canónico) o `{"columna", "canonico"}` cuando difieren (lo usan
+  los modelos de ejemplo de 11 variables; el backend traduce los nombres antiguos con `ALIAS_VARIABLES`).
 - `umbral` y `features` son **obligatorios**; no hay valor por defecto.
-- El umbral 0,37 del ejemplo es ilustrativo.
+- **Modelo servido:** `v1.pkl` es el notebook final reentrenado en Qhawai con scikit-learn 1.9.1
+  (ADR-36). El `modelo_sequia.joblib` original (1.6.1) no se sirve.
 
 ## 6. Claves de caché (Redis)
 

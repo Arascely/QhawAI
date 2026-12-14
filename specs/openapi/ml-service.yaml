@@ -150,6 +150,85 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problema' }
 
+  /model/train:
+    post:
+      tags: [modelo]
+      operationId: entrenarModelo
+      summary: Entrenar una versión nueva con el procedimiento del notebook (RF-25, ADR-33)
+      description: |
+        Divide por año: entrenamiento = 1993–2014 y ≥ 2026; validación = 2015–2019 (elige algoritmo
+        y umbral); prueba = 2020–2025 (intacta). Escribe `{version}.pkl` + `{version}.json` en
+        `MODELOS_DIR` y devuelve métricas y SHA-256. **No activa** la versión (eso es `/model/reload`
+        tras registrar los hashes) y **nunca sobrescribe** una versión existente. Si el modelo
+        cargado usa las mismas variables, se devuelven también sus métricas en prueba para comparar.
+      security: [{ tokenInterno: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, variables, filas]
+              properties:
+                version: { $ref: '#/components/schemas/NombreVersion' }
+                variables:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  description: Nombres y orden de las columnas (las 17 del notebook)
+                  items: { type: string }
+                filas:
+                  type: array
+                  minItems: 10
+                  maxItems: 50000
+                  items:
+                    type: object
+                    required: [anio, variables, sequia_t1]
+                    properties:
+                      anio: { type: integer, minimum: 1993, maximum: 2200 }
+                      variables:
+                        type: object
+                        additionalProperties: { type: ['number', 'null'] }
+                      sequia_t1: { type: integer, enum: [0, 1] }
+      responses:
+        '200':
+          description: Versión escrita en disco (sin activar)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, algoritmo, umbral, metricas, sha256_artefacto, sha256_metadatos]
+                properties:
+                  version: { $ref: '#/components/schemas/NombreVersion' }
+                  algoritmo: { type: string }
+                  umbral: { type: number }
+                  metricas:
+                    type: object
+                    description: entrenamiento / validacion / prueba → f1, recall, exactitud_balanceada, n
+                    additionalProperties:
+                      type: object
+                      additionalProperties: { type: number }
+                  metricas_activo_prueba:
+                    type: ['object', 'null']
+                    additionalProperties: { type: number }
+                  sha256_artefacto: { $ref: '#/components/schemas/Sha256' }
+                  sha256_metadatos: { $ref: '#/components/schemas/Sha256' }
+                  filas:
+                    type: object
+                    additionalProperties: { type: integer }
+        '401':
+          description: Falta o es incorrecto `X-Token-Interno`
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        '422':
+          description: |
+            Variables faltantes en alguna fila, un conjunto sin casos de ambas clases, versión
+            inválida o que ya existe.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+
 components:
   securitySchemes:
     tokenInterno:

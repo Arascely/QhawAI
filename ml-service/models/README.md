@@ -20,6 +20,7 @@ Cada versión son dos archivos: `{version}.pkl` (Pipeline scikit-learn guardado 
   (leído del pickle con `pickletools`, sin ejecutarlo).
 - `resultados_modelo.json` alimenta el frontend mediante `scripts/convertir_resultados.py`.
 - `modelo_sequia.joblib` no lo carga el ml-service (scikit-learn 1.6.1); queda como referencia.
+  Se sirve `v1.pkl`, que reproduce sus resultados (ADR-36 en `specs/04-decisiones.md`).
 
 ## v1 y versiones siguientes (fuera de git)
 
