@@ -9,18 +9,18 @@
 import type { Estacion, Modelo, Prediccion, RegistroMensual, ResultadosModelo, UsuarioPrueba } from './tipos'
 
 const estaciones: Estacion[] = [
-  { codigo: '000660', nombre: 'Huanta', provincia: 'Huanta', distrito: 'Huanta', lat: -12.94, lon: -74.25, altitud: 2628, activa: true },
-  { codigo: '000663', nombre: 'La Quinua', provincia: 'Huamanga', distrito: 'Quinua', lat: -13.05, lon: -74.14, altitud: 3260, activa: true },
-  { codigo: '000664', nombre: 'Wayllapampa', provincia: 'Huamanga', distrito: 'Pacaycasa', lat: -13.08, lon: -74.22, altitud: 2470, activa: true },
-  { codigo: '000665', nombre: 'Huancapi', provincia: 'Víctor Fajardo', distrito: 'Huancapi', lat: -13.75, lon: -74.07, altitud: 3120, activa: true },
-  { codigo: '000736', nombre: 'Puquio', provincia: 'Lucanas', distrito: 'Puquio', lat: -14.7, lon: -74.13, altitud: 3213, activa: true },
-  { codigo: '000743', nombre: 'Coracora', provincia: 'Parinacochas', distrito: 'Coracora', lat: -15.02, lon: -73.78, altitud: 3172, activa: true },
-  { codigo: '000792', nombre: 'Paucaray', provincia: 'Sucre', distrito: 'Paucaray', lat: -14.05, lon: -73.64, altitud: 3150, activa: true },
-  { codigo: '006205', nombre: 'San Pedro de Cachi', provincia: 'Huamanga', distrito: 'San Pedro de Cachi', lat: -13.07, lon: -74.36, altitud: 3200, activa: true },
-  { codigo: '151602', nombre: 'Huac-Huas', provincia: 'Lucanas', distrito: 'Huac-Huas', lat: -14.13, lon: -74.94, altitud: 3180, activa: true },
-  { codigo: '156211', nombre: 'Vilcashuamán', provincia: 'Vilcas Huamán', distrito: 'Vilcas Huamán', lat: -13.65, lon: -73.95, altitud: 3394, activa: true },
-  { codigo: '156218', nombre: 'Huancasancos', provincia: 'Huanca Sancos', distrito: 'Sancos', lat: -13.92, lon: -74.33, altitud: 3415, activa: true },
-  { codigo: '157200', nombre: 'Llauta', provincia: 'Lucanas', distrito: 'Llauta', lat: -14.24, lon: -74.92, altitud: 2690, activa: true },
+  { codigo: '000660', nombre: 'Huanta', provincia: 'Huanta', distrito: 'Luricocha', lat: -12.91133, lon: -74.28324, altitud: 2485, activa: true },
+  { codigo: '000663', nombre: 'La Quinua', provincia: 'Huamanga', distrito: 'Quinua', lat: -13.05547, lon: -74.14158, altitud: 3215, activa: true },
+  { codigo: '000664', nombre: 'Wayllapampa', provincia: 'Huamanga', distrito: 'Pacaycasa', lat: -13.0765, lon: -74.2165, altitud: 2470, activa: true },
+  { codigo: '000665', nombre: 'Huancapi', provincia: 'Víctor Fajardo', distrito: 'Huancapi', lat: -13.749, lon: -74.06811, altitud: 3117, activa: true },
+  { codigo: '000736', nombre: 'Puquio', provincia: 'Lucanas', distrito: 'Puquio', lat: -14.69928, lon: -74.1316, altitud: 3176, activa: true },
+  { codigo: '000743', nombre: 'Coracora', provincia: 'Parinacochas', distrito: 'Coracora', lat: -15.01194, lon: -73.77945, altitud: 3149, activa: true },
+  { codigo: '000792', nombre: 'Paucaray', provincia: 'Sucre', distrito: 'Santiago de Paucaray', lat: -14.0439, lon: -73.63862, altitud: 3232, activa: true },
+  { codigo: '006205', nombre: 'San Pedro de Cachi', provincia: 'Huamanga', distrito: 'Santiago de Pischa', lat: -13.08742, lon: -74.39067, altitud: 3247, activa: true },
+  { codigo: '151602', nombre: 'Huac-Huas', provincia: 'Lucanas', distrito: 'Huac-Huas', lat: -14.13236, lon: -74.94104, altitud: 3180, activa: true },
+  { codigo: '156211', nombre: 'Vilcashuamán', provincia: 'Vilcas Huamán', distrito: 'Vilcas Huamán', lat: -13.66881, lon: -73.95239, altitud: 3518, activa: true },
+  { codigo: '156218', nombre: 'Huancasancos', provincia: 'Huanca Sancos', distrito: 'Sancos', lat: -13.91694, lon: -74.33361, altitud: 3440, activa: true },
+  { codigo: '157200', nombre: 'Llauta', provincia: 'Lucanas', distrito: 'Llauta', lat: -14.24659, lon: -74.92549, altitud: 2569, activa: true },
 ]
 
 const ROC_DEMO: Record<string, [number, number][]> = {
