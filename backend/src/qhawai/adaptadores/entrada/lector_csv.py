@@ -70,7 +70,8 @@ def leer_csv(
     if "estacion_codigo" not in cabeceras and not estacion_codigo:
         raise ErrorValidacion("falta la columna estacion_codigo o el campo estacion_codigo")
 
-    marcas = tuple(m for m in marcas_nulo if not (menos888_como_cero and m.startswith("-888")))
+    # -888 solo puede valer 0 en la precipitación (traza); en temperatura sigue siendo nulo.
+    marcas = tuple(marcas_nulo)
     resultado = LecturaCSV()
     vistas: set[tuple[str, date]] = set()
     for numero, fila in enumerate(lector, start=2):  # la cabecera es la fila 1

@@ -9,7 +9,8 @@ Formato (ejemplo en backend/tests/fixtures/senamhi_wayllapampa_2026-02.csv):
     Fuente: SENAMHI / DRD * ...                                          ← pie (se ignora)
     Leyenda: * S/D = Sin Datos.
 
-Reglas: `S/D` (o vacío) = nulo; `-888` = 0 si VALOR_888=cero (traza, supuesto S-12), si no nulo.
+Reglas: `S/D` (o vacío) = nulo. `-888` es «traza» de lluvia: en la precipitación = 0 si
+VALOR_888=cero (S-12), si no nulo; en temperatura y humedad no tiene sentido como 0 → siempre nulo.
 Se rechaza la fila con fecha fuera del periodo, fecha repetida o valor fuera de rango.
 El nombre del archivo NO se usa: el código sale de la línea de metadatos.
 """
@@ -52,8 +53,9 @@ class LecturaSenamhi:
     nombre: str
     periodo: Mes
     lectura: LecturaCSV
-    menos888: int = 0  # celdas -888 convertidas a 0
-    sin_dato: dict[str, int] = field(default_factory=dict)  # columna → celdas S/D
+    menos888: int = 0  # celdas -888 de precipitación (traza → 0)
+    # columna → celdas nulas (S/D, vacío o -888 fuera de la precipitación)
+    sin_dato: dict[str, int] = field(default_factory=dict)
 
 
 def _sin_tildes(texto: str) -> str:
@@ -121,9 +123,12 @@ def leer_csv_senamhi(contenido: bytes, menos888_como_cero: bool = True) -> Lectu
                 raise ValueError(f"fecha repetida: {fecha}")
             valores: dict[str, float | None] = {}
             for clave in ("pp", "tmax", "tmin", "humedad"):
-                valor, era_888 = _valor(celda(clave), menos888_como_cero)
-                resultado.menos888 += era_888
-                if valor is None and not era_888:
+                es_pp = clave == "pp"
+                # -888 = traza de lluvia: solo la precipitación puede valer 0 por esta marca.
+                valor, era_888 = _valor(celda(clave), menos888_como_cero and es_pp)
+                if era_888 and es_pp:
+                    resultado.menos888 += 1
+                if valor is None and not (era_888 and es_pp):
                     resultado.sin_dato[clave] = resultado.sin_dato.get(clave, 0) + 1
                 valores[clave] = valor
             pp, tmax, tmin, hum = (

@@ -1,7 +1,8 @@
 """Lector del histórico diario de SENAMHI (Exp. 2026-0016209) en Excel, para sembrar 1993-2025.
 
 Columnas: CODIGO, NOBRE (sic), AÑO, MES, DIA, TMAX, TMIN, HR_M, PP. Reglas del notebook / Power BI:
-`S/D` = nulo; `-888` y negativos = 0; código con 6 dígitos; filas duplicadas → se queda la primera.
+`S/D` = nulo; en la lluvia, `-888` (traza) y negativos = 0; en temperatura y humedad, `-888` = nulo;
+código con 6 dígitos; filas duplicadas → se queda la primera.
 Solo se leen las estaciones registradas y los años `desde`…`hasta`.
 """
 
@@ -19,6 +20,12 @@ def _numero(valor: object) -> float | None:
     if texto.upper() in ("", "S/D", "NONE"):
         return None
     return float(texto.replace(",", "."))
+
+
+def _medida(valor: object) -> float | None:
+    """Temperatura o humedad: la marca -888 es «traza de lluvia» y aquí no significa 0 → nulo."""
+    numero = _numero(valor)
+    return None if numero == -888 else numero
 
 
 def leer_excel_senamhi(
@@ -46,9 +53,9 @@ def leer_excel_senamhi(
                 lluvia = _numero(pp)
                 if lluvia is not None and lluvia < 0:  # -888 (traza) y negativos → 0
                     lluvia = 0.0
-                humedad = _numero(hum)
+                humedad = _medida(hum)
                 dato = DiaMedido(
-                    lluvia, _numero(tmax), _numero(tmin),
+                    lluvia, _medida(tmax), _medida(tmin),
                     humedad if humedad is not None and 0 <= humedad <= 100 else None,
                 )  # fmt: skip
             except (ValueError, TypeError) as error:

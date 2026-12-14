@@ -72,3 +72,13 @@ def test_formato_del_archivo_senamhi_del_equipo():
     assert r.filas[1].dia.precipitacion_mm is None and r.filas[1].dia.temp_max_c == 22.1
     como_cero = leer_csv(texto.encode(), None, DESDE, HOY, menos888_como_cero=True)
     assert como_cero.filas[1].dia.precipitacion_mm == 0.0 and como_cero.valores_nulos == 0
+
+
+def test_menos888_es_cero_solo_en_la_lluvia():
+    """En temperatura, -888 sigue siendo nulo (no 0 °C) y la fila no se rechaza."""
+    texto = (
+        "estacion_codigo,fecha,precipitacion_mm,temp_max_c,temp_min_c\nA,2024-01-02,-888,-888,6.9\n"
+    )
+    r = leer_csv(texto.encode(), None, DESDE, HOY, menos888_como_cero=True)
+    assert not r.rechazos
+    assert r.filas[0].dia.precipitacion_mm == 0.0 and r.filas[0].dia.temp_max_c is None

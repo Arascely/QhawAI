@@ -56,6 +56,22 @@ def test_menos888_es_cero_y_s_d_es_nulo():
     assert lectura.menos888 == 1
 
 
+def test_menos888_es_cero_solo_en_la_lluvia():
+    """-888 es traza de lluvia: en temperatura y humedad es nulo (no 0 °C ni 0 %)."""
+    csv = (
+        "Estación: X - Código: 664 - Periodo: 2026-02\n"
+        "AÑO / MES / DÍA,TEMPERATURA MÁXIMA (°C),TEMPERATURA MÍNIMA (°C),HUMEDAD RELATIVA (%),PRECIPITACIÓN (mm/día)\n"
+        "2026-02-01,-888,-888,-888,-888\n"
+    ).encode()
+    lectura = leer_csv_senamhi(csv)
+    dia = lectura.lectura.filas[0].dia
+    assert not lectura.lectura.rechazos
+    assert dia.precipitacion_mm == 0.0
+    assert (dia.temp_max_c, dia.temp_min_c, dia.humedad_rel) == (None, None, None)
+    assert lectura.menos888 == 1
+    assert lectura.sin_dato == {"tmax": 1, "tmin": 1, "humedad": 1}
+
+
 @pytest.mark.parametrize(
     ("fila", "motivo"),
     [
