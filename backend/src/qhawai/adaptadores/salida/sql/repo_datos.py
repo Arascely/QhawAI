@@ -103,12 +103,14 @@ class MedicionesSQL:
         d = t.medicion_diaria
         with self.motor.connect() as c:
             filas = c.execute(
-                select(d.c.fecha, d.c.precipitacion_mm, d.c.temp_max_c, d.c.temp_min_c).where(
-                    d.c.estacion_id == estacion_id
-                )
+                select(
+                    d.c.fecha, d.c.precipitacion_mm, d.c.temp_max_c, d.c.temp_min_c, d.c.humedad_rel
+                ).where(d.c.estacion_id == estacion_id)
             ).all()
         return {
-            f.fecha: DiaMedido(_f(f.precipitacion_mm), _f(f.temp_max_c), _f(f.temp_min_c))
+            f.fecha: DiaMedido(
+                _f(f.precipitacion_mm), _f(f.temp_max_c), _f(f.temp_min_c), _f(f.humedad_rel)
+            )
             for f in filas
         }
 
@@ -146,26 +148,30 @@ class MedicionesSQL:
             for r in resultados:
                 diarios = [
                     {"estacion_id": r.estacion_id, "fecha": f, "precipitacion_mm": d.precipitacion_mm,
-                     "temp_max_c": d.temp_max_c, "temp_min_c": d.temp_min_c, "carga_id": carga_id}
+                     "temp_max_c": d.temp_max_c, "temp_min_c": d.temp_min_c, "humedad_rel": d.humedad_rel,
+                     "carga_id": carga_id}
                     for f, d in r.diarios.items()
                 ]  # fmt: skip
                 for lote in _lotes(diarios):
                     stmt = insert(t.medicion_diaria).values(lote)
                     c.execute(stmt.on_conflict_do_update(
                         index_elements=["estacion_id", "fecha"],
-                        set_={k: stmt.excluded[k] for k in ("precipitacion_mm", "temp_max_c", "temp_min_c", "carga_id")}
+                        set_={k: stmt.excluded[k] for k in ("precipitacion_mm", "temp_max_c", "temp_min_c",
+                                                             "humedad_rel", "carga_id")}
                         | {"actualizado_en": func.now()},
                     ))  # fmt: skip
+                # Solo los meses que trae esta carga (los demás no cambian y conservan su origen).
+                tocados = {Mes.de_fecha(f) for f in r.diarios}
                 mensual = [
                     {"estacion_id": r.estacion_id, "fecha": m.primer_dia(), "precipitacion_mm": v.precipitacion_mm,
-                     "dias_validos": v.dias_validos, "dias_en_mes": v.dias_en_mes}
-                    for m, v in r.mensual.items()
+                     "dias_validos": v.dias_validos, "dias_en_mes": v.dias_en_mes, "origen": r.origen}
+                    for m, v in r.mensual.items() if m in tocados
                 ]  # fmt: skip
                 for lote in _lotes(mensual):
                     stmt = insert(t.medicion_mensual).values(lote)
                     c.execute(stmt.on_conflict_do_update(
                         index_elements=["estacion_id", "fecha"],
-                        set_={k: stmt.excluded[k] for k in ("precipitacion_mm", "dias_validos", "dias_en_mes")}
+                        set_={k: stmt.excluded[k] for k in ("precipitacion_mm", "dias_validos", "dias_en_mes", "origen")}
                         | {"actualizado_en": func.now()},
                     ))  # fmt: skip
                 if r.parametros is not None:
@@ -191,6 +197,29 @@ class MedicionesSQL:
                 for lote in _lotes(spi):
                     c.execute(t.spi.insert(), lote)
         return carga_id
+
+    def guardar_parametros(
+        self, estacion_id: int, parametros: Mapping[int, Mapping[int, ParametrosSPI]], periodo: str
+    ) -> None:
+        desde, hasta = (int(a) for a in periodo.split("-"))
+        filas = [
+            {"estacion_id": estacion_id, "escala": p.escala, "mes_calendario": p.mes_calendario,
+             "alfa": p.alfa, "beta": p.beta, "prob_cero": p.prob_cero, "n_muestras": p.n_muestras,
+             "periodo_desde": date(desde, 1, 1), "periodo_hasta": date(hasta, 12, 1)}
+            for por_mes in parametros.values() for p in por_mes.values()
+        ]  # fmt: skip
+        with self.motor.begin() as c:
+            c.execute(delete(t.parametro_spi).where(t.parametro_spi.c.estacion_id == estacion_id))
+            if filas:
+                c.execute(t.parametro_spi.insert(), filas)
+
+    def meses_cargados(self, estacion_id: int) -> dict[Mes, str]:
+        m = t.medicion_mensual
+        with self.motor.connect() as c:
+            filas = c.execute(
+                select(m.c.fecha, m.c.origen).where(m.c.estacion_id == estacion_id)
+            ).all()
+        return {Mes.de_fecha(f.fecha): f.origen for f in filas}
 
     def mensual(self, estacion_id: int) -> dict[Mes, float | None]:
         m = t.medicion_mensual
@@ -333,7 +362,8 @@ class ModelosSQL:
                     algoritmo=info.algoritmo,
                     features=features,
                     umbral=info.umbral,
-                    metricas=info.metricas or None,
+                    # Las métricas del reentrenamiento (guardar_detalle) tienen prioridad.
+                    metricas=func.coalesce(m.c.metricas, cast(info.metricas or None, JSONB)),
                     estado="en_uso",
                 )
             )
@@ -355,6 +385,23 @@ class ModelosSQL:
                 .values(estado="retirado")
             )
 
+    def guardar_detalle(
+        self,
+        version: str,
+        algoritmo: str,
+        umbral: float,
+        features: Sequence[str],
+        metricas: Mapping[str, Any],
+    ) -> None:
+        m = t.modelo_version
+        columnas = {
+            "columnas": [{"columna": f, "canonico": f} for f in features],
+            "mes_ciclico": "t",
+        }
+        with self.motor.begin() as c:
+            c.execute(update(m).where(m.c.version == version).values(
+                algoritmo=algoritmo, umbral=umbral, features=columnas, metricas=dict(metricas)))  # fmt: skip
+
 
 # ───────────────────────────── Predicciones ─────────────────────────────
 
@@ -364,7 +411,8 @@ def _prediccion(f) -> PrediccionRegistro:
         f.estacion_id, f.modelo_version_id, Mes.de_fecha(f.fecha_base), Mes.de_fecha(f.fecha_objetivo),
         float(f.probabilidad_modelo), float(f.riesgo_ajustado), f.ajuste_enso_aplicado, f.condicion_enso,
         _mes(f.mes_enso), float(f.factor_enso), f.es_sequia, f.nivel_riesgo, float(f.umbral),
-        f.version, f.creado_en,
+        f.version, f.creado_en, f.horizonte, f.es_escenario, f.sequia_real, _f(f.spi3_real), f.acierto,
+        f.verificado_en,
     )  # fmt: skip
 
 
@@ -372,9 +420,11 @@ class PrediccionesSQL:
     def __init__(self, motor: Engine) -> None:
         self.motor = motor
 
-    def _base(self):
+    def _base(self, solo_t1: bool = True):
+        """Por defecto solo horizonte 1: el mapa, las alertas y el historial usan la predicción real."""
         p, m = t.prediccion, t.modelo_version
-        return select(p, m.c.version).join(m, m.c.id == p.c.modelo_version_id)
+        consulta = select(p, m.c.version).join(m, m.c.id == p.c.modelo_version_id)
+        return consulta.where(p.c.horizonte == 1) if solo_t1 else consulta
 
     def guardar(self, predicciones: Sequence[PrediccionRegistro]) -> None:
         p, al = t.prediccion, t.alerta
@@ -387,17 +437,27 @@ class PrediccionesSQL:
                     "ajuste_enso_aplicado": r.ajuste_enso_aplicado, "condicion_enso": r.condicion_enso,
                     "mes_enso": r.mes_enso.primer_dia() if r.mes_enso else None, "factor_enso": r.factor_enso,
                     "es_sequia": r.es_sequia, "nivel_riesgo": r.nivel_riesgo, "umbral": r.umbral,
+                    "horizonte": r.horizonte, "es_escenario": r.es_escenario,
                 }  # fmt: skip
                 stmt = insert(p).values(**valores)
                 pid = c.execute(
                     stmt.on_conflict_do_update(
-                        index_elements=["estacion_id", "fecha_objetivo", "modelo_version_id"],
+                        index_elements=[
+                            "estacion_id",
+                            "fecha_objetivo",
+                            "modelo_version_id",
+                            "horizonte",
+                        ],
                         set_={k: stmt.excluded[k] for k in valores}
-                        | {"actualizado_en": func.now()},
+                        | {
+                            "actualizado_en": func.now(),
+                            # Si ya estaba verificada, el acierto se recalcula con la nueva clase.
+                            "acierto": stmt.excluded.es_sequia == p.c.sequia_real,
+                        },
                     ).returning(p.c.id)
                 ).scalar_one()
-                # Alerta sincronizada con el nivel de riesgo (RF-06).
-                if r.nivel_riesgo in ("vigilancia", "alerta"):
+                # Alerta sincronizada con el nivel de riesgo (RF-06); los escenarios no alertan.
+                if r.horizonte == 1 and r.nivel_riesgo in ("vigilancia", "alerta"):
                     a = insert(al).values(prediccion_id=pid, estacion_id=r.estacion_id,
                                           fecha_objetivo=r.fecha_objetivo.primer_dia(), nivel=r.nivel_riesgo)  # fmt: skip
                     c.execute(
@@ -442,7 +502,7 @@ class PrediccionesSQL:
             return _mes(
                 c.execute(
                     select(func.max(p.c.fecha_objetivo)).where(
-                        p.c.modelo_version_id == modelo_version_id
+                        and_(p.c.modelo_version_id == modelo_version_id, p.c.horizonte == 1)
                     )
                 ).scalar()
             )
@@ -465,6 +525,46 @@ class PrediccionesSQL:
         )
         with self.motor.connect() as c:
             return {f.estacion_id: _prediccion(f) for f in c.execute(consulta).all()}
+
+    def escenarios(self, modelo_version_id: int) -> list[PrediccionRegistro]:
+        p = t.prediccion
+        ultimas = (
+            select(p.c.estacion_id, func.max(p.c.fecha_base).label("base"))
+            .where(and_(p.c.modelo_version_id == modelo_version_id, p.c.horizonte == 1))
+            .group_by(p.c.estacion_id)
+            .subquery()
+        )
+        consulta = (
+            self._base(solo_t1=False)
+            .join(ultimas, and_(ultimas.c.estacion_id == p.c.estacion_id, ultimas.c.base == p.c.fecha_base))
+            .where(and_(p.c.modelo_version_id == modelo_version_id, p.c.horizonte > 1))
+            .order_by(p.c.estacion_id, p.c.horizonte)
+        )  # fmt: skip
+        with self.motor.connect() as c:
+            return [_prediccion(f) for f in c.execute(consulta).all()]
+
+    def verificar(
+        self, estacion_id: int, fecha_objetivo: Mes, spi3_real: float, ahora: datetime
+    ) -> int:
+        p = t.prediccion
+        real = spi3_real <= -1.0
+        with self.motor.begin() as c:
+            return c.execute(
+                update(p)
+                .where(and_(p.c.estacion_id == estacion_id, p.c.fecha_objetivo == fecha_objetivo.primer_dia()))
+                .values(sequia_real=real, spi3_real=spi3_real, acierto=p.c.es_sequia == real, verificado_en=ahora)
+            ).rowcount  # fmt: skip
+
+    def verificadas(self, desde: Mes, hasta: Mes) -> list[PrediccionRegistro]:
+        p = t.prediccion
+        consulta = (
+            self._base(solo_t1=False)
+            .where(and_(p.c.verificado_en.is_not(None),
+                        p.c.fecha_objetivo.between(desde.primer_dia(), hasta.primer_dia())))
+            .order_by(p.c.fecha_objetivo, p.c.estacion_id, p.c.horizonte)
+        )  # fmt: skip
+        with self.motor.connect() as c:
+            return [_prediccion(f) for f in c.execute(consulta).all()]
 
 
 # ───────────────────────────── ENSO (M4) ─────────────────────────────

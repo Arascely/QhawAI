@@ -21,6 +21,7 @@ dependencies = [
     "pyjwt>=2.10",
     "apscheduler>=3.11,<4",
     "reportlab>=4.2",
+    "openpyxl>=3.1",  # histórico SENAMHI en Excel (importar-historico)
 ]
 
 [project.optional-dependencies]

@@ -108,6 +108,17 @@ def historial_predicciones(
     )
 
 
+@router.get("/desempeno", tags=["predicciones"], dependencies=[Depends(publica)])
+def desempeno_real(
+    request: Request, desde: MesQuery = None, c: Contenedor = Depends(contenedor)
+) -> Response:
+    """Predicho vs. real en los meses nuevos (desde 2026-01) con F1, recall y exactitud balanceada."""
+    datos = c.modelos_servicio.desempeno(_mes(desde)) if desde else c.modelos_servicio.desempeno()
+    return respuesta_json(
+        request, json.dumps(datos, ensure_ascii=False, default=str), PUBLICO_DATOS
+    )
+
+
 # ── Mapa ──
 @router.get("/mapa/provincias", tags=["mapa"], dependencies=[Depends(publica)])
 def mapa_provincias(

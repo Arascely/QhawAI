@@ -169,11 +169,13 @@ medicion_diaria = Table(
     Column("precipitacion_mm", Numeric(6, 1)),
     Column("temp_max_c", Numeric(4, 1)),
     Column("temp_min_c", Numeric(4, 1)),
+    Column("humedad_rel", Numeric(4, 1)),
     Column("carga_id", Integer, ForeignKey("carga_datos.id")),
     Column("actualizado_en", DateTime(timezone=True), nullable=False, server_default=func.now()),
     PrimaryKeyConstraint("estacion_id", "fecha"),
     CheckConstraint("fecha >= DATE '1993-01-01'", name="periodo_util"),
     CheckConstraint("precipitacion_mm IS NULL OR precipitacion_mm >= 0", name="precip_no_negativa"),
+    CheckConstraint("humedad_rel IS NULL OR humedad_rel BETWEEN 0 AND 100", name="humedad"),
 )
 
 medicion_mensual = Table(
@@ -184,9 +186,12 @@ medicion_mensual = Table(
     Column("precipitacion_mm", Numeric(7, 1)),
     Column("dias_validos", SmallInteger, nullable=False),
     Column("dias_en_mes", SmallInteger, nullable=False),
+    # historico = Excel SENAMHI 1993-2025 (importar-historico); carga = CSV mensual subido por el admin.
+    Column("origen", String(10), nullable=False, server_default="carga"),
     Column("actualizado_en", DateTime(timezone=True), nullable=False, server_default=func.now()),
     PrimaryKeyConstraint("estacion_id", "fecha"),
     CheckConstraint("EXTRACT(DAY FROM fecha) = 1", name="dia_uno"),
+    CheckConstraint("origen IN ('historico','carga')", name="origen"),
     CheckConstraint("dias_validos BETWEEN 0 AND dias_en_mes", name="dias_validos"),
     CheckConstraint("dias_en_mes BETWEEN 28 AND 31", name="dias_en_mes"),
     CheckConstraint("precipitacion_mm IS NULL OR precipitacion_mm >= 0", name="precip_no_negativa"),
@@ -385,11 +390,31 @@ prediccion = Table(
     Column("es_sequia", Boolean, nullable=False),
     Column("nivel_riesgo", String(10), nullable=False),
     Column("umbral", Numeric(5, 4), nullable=False),
+    # horizonte h: fecha_objetivo = fecha_base + h meses. h = 1 es la predicción del modelo;
+    # h = 2 y 3 son escenarios (la lluvia de los meses intermedios se rellena con la climatología).
+    Column("horizonte", SmallInteger, nullable=False, server_default="1"),
+    Column("es_escenario", Boolean, nullable=False, server_default=text("false")),
+    # Verificación cuando llega el dato real del mes objetivo.
+    Column("sequia_real", Boolean),
+    Column("spi3_real", Numeric(6, 3)),
+    Column("acierto", Boolean),
+    Column("verificado_en", DateTime(timezone=True)),
     _ahora(),
     Column("actualizado_en", DateTime(timezone=True), nullable=False, server_default=func.now()),
-    UniqueConstraint("estacion_id", "fecha_objetivo", "modelo_version_id"),
+    UniqueConstraint(
+        "estacion_id",
+        "fecha_objetivo",
+        "modelo_version_id",
+        "horizonte",
+        name="uq_prediccion_estacion_objetivo_modelo_horizonte",
+    ),
     Index("ix_prediccion_fecha_modelo", "fecha_objetivo", "modelo_version_id"),
-    CheckConstraint("fecha_objetivo = (fecha_base + INTERVAL '1 month')::date", name="t_mas_1"),
+    CheckConstraint(
+        "fecha_objetivo = (fecha_base + horizonte * INTERVAL '1 month')::date", name="t_mas_h"
+    ),
+    CheckConstraint(
+        "horizonte BETWEEN 1 AND 3 AND es_escenario = (horizonte > 1)", name="horizonte"
+    ),
     CheckConstraint("probabilidad_modelo BETWEEN 0 AND 1", name="probabilidad"),
     CheckConstraint("riesgo_ajustado BETWEEN probabilidad_modelo AND 1", name="riesgo_ajustado"),
     CheckConstraint("nivel_riesgo IN ('bajo','vigilancia','alerta')", name="nivel"),

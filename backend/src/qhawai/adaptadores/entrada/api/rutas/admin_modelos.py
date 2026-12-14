@@ -70,6 +70,16 @@ def activar_modelo(
     }  # fmt: skip
 
 
+@router.post("/modelos/reentrenar")
+def reentrenar_modelo(
+    principal: Principal = Depends(requiere(Scope.MODELOS_GESTIONAR)),
+    c: Contenedor = Depends(contenedor),
+) -> dict:
+    """Botón del admin (nunca automático): entrena un candidato y lo activa solo si su F1 en
+    prueba 2020-2025 no es menor que el del modelo activo."""
+    return c.modelos_servicio.reentrenar(principal.usuario_id)
+
+
 @router.get("/modelo")
 def estado_ranuras(
     _: Principal = Depends(requiere(Scope.MODELOS_GESTIONAR)), c: Contenedor = Depends(contenedor)

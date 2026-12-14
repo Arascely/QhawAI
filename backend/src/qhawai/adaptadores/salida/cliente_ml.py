@@ -11,6 +11,7 @@ from qhawai_features.mes import Mes
 
 from qhawai.aplicacion.puertos_datos import (
     FeatureModelo,
+    FilaEntrenamiento,
     InfoModelo,
     Instancia,
     RespuestaInferencia,
@@ -20,6 +21,7 @@ from qhawai.dominio.errores import ErrorServicioExterno, ServicioNoDisponible
 
 log = logging.getLogger("qhawai.ml")
 LOTE_MAXIMO = 100
+TIMEOUT_ENTRENAMIENTO_S = 600.0
 
 
 class ClienteMLHttp:
@@ -112,6 +114,29 @@ class ClienteMLHttp:
             headers={"X-Token-Interno": self.token_interno},
         )
         return _info(self._verificar(respuesta))
+
+    def entrenar(
+        self, version: str, variables: Sequence[str], filas: Sequence[FilaEntrenamiento]
+    ) -> dict:
+        """Entrenar tarda más que predecir (≈1 min con Random Forest): timeout propio, sin reintentos."""
+        cuerpo = {
+            "version": version,
+            "variables": list(variables),
+            "filas": [
+                {"anio": f.anio, "variables": dict(f.variables), "sequia_t1": f.sequia_t1}
+                for f in filas
+            ],
+        }
+        try:
+            respuesta = self._http.post(
+                "/model/train", json=cuerpo, headers={"X-Token-Interno": self.token_interno},
+                timeout=TIMEOUT_ENTRENAMIENTO_S,
+            )  # fmt: skip
+        except httpx.TransportError as error:
+            raise ServicioNoDisponible(
+                "el ml-service no responde", tipo="ml-no-disponible"
+            ) from error
+        return self._verificar(respuesta)
 
 
 def _info(d: dict) -> InfoModelo:

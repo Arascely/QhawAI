@@ -21,7 +21,7 @@ def test_resumen_de_carga(cargado):
     _, r = cargado
     assert r["filas_insertadas"] > 140_000 and r["filas_actualizadas"] == 0
     assert r["valores_nulos"] > 0 and r["estaciones_afectadas"] == list(range(1, 13))
-    assert r["estaciones_recalibradas"] == list(range(1, 13))
+    assert "estaciones_recalibradas" not in r  # el SPI usa parámetros fijos: nunca se reajusta
     assert r["predicciones"] == "generadas" and len(r["sha256"]) == 64
 
 
@@ -76,11 +76,7 @@ def test_carga_parcial_posterior_no_recalibra(cargado):
     params = c.repos.mediciones.parametros(1)
     contenido = b"estacion_codigo,fecha,precipitacion_mm\n000660,2026-03-31,12.5\nDESCONOCIDA,2026-03-01,1\n"
     r = cargar(c, contenido, "parcial.csv")
-    assert (
-        r["filas_actualizadas"] == 1
-        and r["estaciones_recalibradas"] == []
-        and r["filas_rechazadas"] == 1
-    )
+    assert r["filas_actualizadas"] == 1 and r["filas_rechazadas"] == 1
     assert c.repos.mediciones.parametros(1) == params
 
 

@@ -39,13 +39,31 @@ def test_pk_por_estacion_y_fecha(tabla, columnas):
     assert [c.name for c in metadata.tables[tabla].primary_key.columns] == columnas
 
 
-def test_prediccion_unica_por_estacion_fecha_modelo():
+def test_prediccion_unica_por_estacion_fecha_modelo_horizonte():
     uniques = [
         [c.name for c in u.columns]
         for u in metadata.tables["prediccion"].constraints
         if u.__class__.__name__ == "UniqueConstraint"
     ]
-    assert ["estacion_id", "fecha_objetivo", "modelo_version_id"] in uniques
+    assert ["estacion_id", "fecha_objetivo", "modelo_version_id", "horizonte"] in uniques
+
+
+def test_migracion_0002_usa_los_mismos_nombres_que_el_metadata():
+    """La 0002 es SQL a mano: sus restricciones deben llamarse igual que en tablas.py."""
+    from pathlib import Path
+
+    sql = (Path(__file__).parents[3] / "db/migraciones/versions/0002_ciclo_mensual.py").read_text(
+        "utf-8"
+    )
+    nombres = {
+        c.name
+        for tabla in ("prediccion", "medicion_mensual", "medicion_diaria")
+        for c in metadata.tables[tabla].constraints
+        if c.name and any(x in c.name for x in ("horizonte", "t_mas_h", "origen", "humedad"))
+    }
+    assert len(nombres) == 5
+    for nombre in nombres:
+        assert f"ADD CONSTRAINT {nombre}" in sql
 
 
 def test_suscripcion_indices_parciales_unicos():

@@ -50,6 +50,38 @@ def cmd_cargar_csv(args: argparse.Namespace) -> int:
     return 0
 
 
+@_comando("importar-parametros-spi")
+def cmd_importar_parametros(args: argparse.Namespace) -> int:
+    """Carga los parámetros gamma FIJOS exportados por el notebook (spi_params.json)."""
+    from qhawai.aplicacion.casos_uso.pipeline import importar_parametros_spi
+
+    c = _contenedor()
+    datos = json.loads(Path(args.archivo).read_text(encoding="utf-8"))
+    print(json.dumps(importar_parametros_spi(c.repos.estaciones, c.repos.mediciones, datos)))
+    return 0
+
+
+@_comando("importar-historico")
+def cmd_importar_historico(args: argparse.Namespace) -> int:
+    """Siembra el histórico diario 1993-2025 desde el Excel de SENAMHI (origen = historico)."""
+    from qhawai.adaptadores.entrada.lector_historico import leer_excel_senamhi
+
+    c = _contenedor()
+    ruta = Path(args.archivo)
+    codigos = [e.codigo for e in c.repos.estaciones.listar_activas()]
+    lectura = leer_excel_senamhi(ruta, codigos, args.desde, args.hasta)
+    resumen = c.cargar_datos(
+        ruta.read_bytes(), ruta.name, lectura, None, origen="historico", generar=False
+    )
+    meses = sum(
+        1 for e in c.repos.estaciones.listar_activas()
+        for v in c.repos.mediciones.mensual(e.id).values() if v is not None
+    )  # fmt: skip
+    resumen["meses_validos"] = meses  # control del notebook: 4295 en 1993-2025
+    print(json.dumps(resumen, ensure_ascii=False))
+    return 0
+
+
 @_comando("regenerar-grilla")
 def cmd_regenerar_grilla(_: argparse.Namespace) -> int:
     """Regenera la grilla de interpolación a partir de los distritos cargados en PostGIS."""
@@ -111,6 +143,12 @@ def cmd_demo(args: argparse.Namespace) -> int:
             c.modelos_servicio.activar(version, ranura, None, regenerar=False)
     codigos = [e.codigo for e in c.repos.estaciones.listar_activas()]
     contenido = generar_csv(codigos, hasta=date(args.hasta_anio, args.hasta_mes, 28))
+    from qhawai.adaptadores.entrada.datos_sinteticos import parametros_sinteticos
+    from qhawai.aplicacion.casos_uso.pipeline import importar_parametros_spi
+
+    importar_parametros_spi(
+        c.repos.estaciones, c.repos.mediciones, parametros_sinteticos(contenido)
+    )
     lectura = leer_csv(contenido, None, c.reglas.periodo_util_inicio, date.today())
     print(
         json.dumps(
@@ -124,6 +162,12 @@ def registrar(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("cargar-csv", help="Carga un CSV diario de SENAMHI")
     p.add_argument("archivo")
     p.add_argument("--estacion", help="Código si el CSV no trae la columna estacion_codigo")
+    p = sub.add_parser("importar-parametros-spi", help="Parámetros gamma fijos del notebook")
+    p.add_argument("archivo", help="ml-service/models/spi_params.json")
+    p = sub.add_parser("importar-historico", help="Histórico diario SENAMHI (Excel) 1993-2025")
+    p.add_argument("archivo", help="INF METEOROLOGICA DIARIA - 16209.xlsx")
+    p.add_argument("--desde", type=int, default=1993)
+    p.add_argument("--hasta", type=int, default=2025)
     sub.add_parser("regenerar-grilla", help="Regenera la grilla tras cargar límites oficiales")
     sub.add_parser("worker", help="Jobs programados (APScheduler)")
     p = sub.add_parser("demo", help="Modelos de ejemplo + datos sintéticos (solo dev)")

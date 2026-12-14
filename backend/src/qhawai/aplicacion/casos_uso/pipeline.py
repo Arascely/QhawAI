@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
@@ -12,16 +13,17 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from qhawai_features.agregacion import ConfigAgregacion, ModoAgregacion, agregar_serie
-from qhawai_features.features import (
-    AtributosEstacion,
-    ConfigFeatures,
-    FeatureDesconocida,
-    FeatureFaltante,
-    MesCiclico,
-    construir_features,
-)
 from qhawai_features.mes import Mes
-from qhawai_features.spi import CalculadorSPI, PeriodoCalibracion
+from qhawai_features.spi import LIMITE_SPI, PeriodoCalibracion
+from qhawai_features.variables_modelo import (
+    VARIABLES_MODELO,
+    FilaVariables,
+    Ubicacion,
+    climatologia,
+    con_escenario,
+    construir_variables,
+    serie_spi,
+)
 
 from qhawai.aplicacion.puertos import CachePort, CdnPort, EstacionDTO, EstacionRepository, RelojPort
 from qhawai.aplicacion.puertos_datos import (
@@ -61,6 +63,12 @@ log = logging.getLogger("qhawai.pipeline")
 
 PREFIJO_CACHE = "qhawai:v1:"
 RANURAS = ("estandar", "mejor")
+HORIZONTES = (1, 2, 3)  # t+1 real; t+2 y t+3 son escenarios con lluvia climatológica
+# Nombres de modelos antiguos (specs/03 §5) → variables del notebook final.
+ALIAS_VARIABLES = {
+    "precip_t": "pp", "precip_t1": "pp_l1", "precip_t2": "pp_l2", "precip_t3": "pp_l3",
+    "spi3_t": "spi3", "spi6_t": "spi6", "altitud_m": "alt", "latitud": "lat", "longitud": "lon",
+}  # fmt: skip
 URLS_PUBLICAS = ("/estaciones", "/predicciones", "/mapa/provincias", "/mapa/grilla", "/enso")
 
 
@@ -68,7 +76,7 @@ URLS_PUBLICAS = ("/estaciones", "/predicciones", "/mapa/provincias", "/mapa/gril
 class ReglasNegocio:
     corte_alerta: float = 0.7
     calibracion: PeriodoCalibracion = PeriodoCalibracion(Mes(1993, 1), Mes(2014, 12))  # noqa: RUF009 - inmutable
-    agregacion: ConfigAgregacion = ConfigAgregacion(0.9, ModoAgregacion.ESCALAR)  # noqa: RUF009 - inmutable
+    agregacion: ConfigAgregacion = ConfigAgregacion(0.9, ModoAgregacion.SUMAR)  # noqa: RUF009 - inmutable
     periodo_util_inicio: date = date(1993, 1, 1)
     max_bytes_csv: int = 10 * 1024 * 1024
     confianza_alta_km: float = 15.0
@@ -108,7 +116,53 @@ class ResultadoRanura:
     ranura: str
     modelo_version: str
     generadas: int = 0
+    escenarios: int = 0
     omitidas: list[dict[str, object]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class DatosRegion:
+    """Series mensuales de TODAS las estaciones activas (spi3_reg necesita la región completa)."""
+
+    estaciones: dict[str, EstacionDTO]  # código → estación
+    mensual: dict[str, dict[Mes, float | None]]
+    parametros: dict[str, dict]
+    clima: dict[str, dict[int, float | None]]
+
+    def ubicaciones(self) -> dict[str, Ubicacion]:
+        return {
+            c: Ubicacion(e.altitud_m, e.latitud, e.longitud) for c, e in self.estaciones.items()
+        }
+
+    def variables(
+        self, meses: Sequence[Mes], mensual: Mapping | None = None
+    ) -> dict[tuple[str, Mes], FilaVariables]:
+        filas = construir_variables(
+            mensual or self.mensual, self.ubicaciones(), self.parametros, self.clima, meses
+        )
+        return {(f.codigo, f.mes): f for f in filas}
+
+
+def cargar_region(estaciones: EstacionRepository, mediciones: MedicionRepository) -> DatosRegion:
+    activas = {e.codigo: e for e in estaciones.listar_activas()}
+    mensual = {c: mediciones.mensual(e.id) for c, e in activas.items()}
+    return DatosRegion(
+        activas,
+        mensual,
+        {c: mediciones.parametros(e.id) for c, e in activas.items()},
+        {c: climatologia(serie) for c, serie in mensual.items()},
+    )
+
+
+def variables_requeridas(canonicas: Sequence[str]) -> list[str]:
+    nombres = [ALIAS_VARIABLES.get(c, c) for c in canonicas]
+    desconocidas = [c for c, n in zip(canonicas, nombres, strict=True) if n not in VARIABLES_MODELO]
+    if desconocidas:
+        raise ErrorServicioExterno(
+            f"el modelo pide variables que la app no calcula: {', '.join(desconocidas)}",
+            tipo="feature-desconocida",
+        )
+    return nombres
 
 
 @dataclass
@@ -130,10 +184,10 @@ class GenerarPredicciones:
         asignaciones = self.modelos.asignaciones()
         if not asignaciones:
             raise Conflicto("no hay ningún modelo asignado a una ranura", tipo="sin-modelo")
-        estaciones = [
-            e for e in self.estaciones.listar_activas() if not estacion_ids or e.id in estacion_ids
+        region = cargar_region(self.estaciones, self.mediciones)
+        objetivo = [
+            e for e in region.estaciones.values() if not estacion_ids or e.id in estacion_ids
         ]
-        series = {e.id: self._series(e.id) for e in estaciones}
         registros_enso = self.enso.todos()
         resultados: list[ResultadoRanura] = []
         fechas: set[Mes] = set()
@@ -144,52 +198,79 @@ class GenerarPredicciones:
                 continue
             vistos.add(modelo.id)
             r, guardadas = self._predecir_modelo(
-                ranura, modelo, estaciones, series, registros_enso, fecha_base
+                ranura, modelo, objetivo, region, registros_enso, fecha_base
             )
             resultados.append(r)
-            fechas |= {p.fecha_objetivo for p in guardadas}
+            fechas |= {p.fecha_objetivo for p in guardadas if p.horizonte == 1}
         for fecha in sorted(fechas):
             self.precalcular(fecha)
         self.invalidar()
         return resultados
 
-    def _series(self, estacion_id: int) -> tuple[dict, dict, dict]:
-        return (
-            self.mediciones.mensual(estacion_id),
-            self.mediciones.spi_serie(estacion_id, 3),
-            self.mediciones.spi_serie(estacion_id, 6),
-        )
+    def _candidatas(self, serie: Mapping[Mes, float | None]) -> list[Mes]:
+        con_dato = [m for m, v in serie.items() if v is not None]
+        if not con_dato:
+            return []
+        ultimo = max(con_dato)
+        return [ultimo.anterior(i) for i in range(self.reglas.meses_busqueda_fecha_base)]
 
     def _predecir_modelo(
         self,
         ranura: str,
         modelo: ModeloAsignado,
         estaciones: Sequence[EstacionDTO],
-        series: Mapping[int, tuple[dict, dict, dict]],
+        region: DatosRegion,
         registros_enso: Mapping[Mes, CondicionENSO],
         fecha_base: Mes | None,
     ) -> tuple[ResultadoRanura, list[PrediccionRegistro]]:
         resultado = ResultadoRanura(ranura, modelo.version)
-        requeridas = [f.canonico for f in modelo.features]
-        config = ConfigFeatures(MesCiclico(modelo.mes_ciclico))
+        canonicas = [f.canonico for f in modelo.features]
+        nombres = variables_requeridas(canonicas)
+        candidatas = {
+            e.codigo: [fecha_base] if fecha_base else self._candidatas(region.mensual[e.codigo])
+            for e in estaciones
+        }
+        tabla = region.variables(sorted({m for ms in candidatas.values() for m in ms}))
+
+        def vector(fila: FilaVariables | None) -> dict[str, float] | None:
+            if fila is None or any(fila.valores[n] is None for n in nombres):
+                return None
+            return {c: float(fila.valores[n]) for c, n in zip(canonicas, nombres, strict=True)}  # type: ignore[arg-type]
+
+        # (estación, mes enviado al modelo) → (fecha_base real t, horizonte)
+        destino: dict[tuple[int, Mes], tuple[Mes, int]] = {}
         instancias: list[Instancia] = []
+        bases: dict[Mes, list[EstacionDTO]] = defaultdict(list)
         for e in estaciones:
-            precip, spi3, spi6 = series[e.id]
-            atributos = AtributosEstacion(e.altitud_m, e.latitud, e.longitud)
-            candidatas = [fecha_base] if fecha_base else self._candidatas(precip)
-            motivo = "sin datos mensuales"
-            for t in candidatas:
-                try:
-                    feats = construir_features(t, precip, spi3, spi6, atributos, requeridas, config)
-                except FeatureFaltante as error:
-                    motivo = str(error)
-                    continue
-                except FeatureDesconocida as error:
-                    raise ErrorServicioExterno(str(error), tipo="feature-desconocida") from error
-                instancias.append(Instancia(e.id, t, feats))
-                break
+            for t in candidatas[e.codigo]:
+                feats = vector(tabla.get((e.codigo, t)))
+                if feats is not None:
+                    instancias.append(Instancia(e.id, t, feats))
+                    destino[(e.id, t)] = (t, 1)
+                    bases[t].append(e)
+                    break
             else:
+                fila = (
+                    tabla.get((e.codigo, candidatas[e.codigo][0])) if candidatas[e.codigo] else None
+                )
+                motivo = f"faltan: {', '.join(fila.faltantes)}" if fila else "sin datos mensuales"
                 resultado.omitidas.append({"estacion_id": e.id, "motivo": motivo})
+
+        # Escenarios t+2 y t+3: lluvia de t+1 y t+2 = climatología en todas las estaciones.
+        for t, grupo in bases.items():
+            futuros = [t.desplazar(h - 1) for h in HORIZONTES[1:]]
+            extendida = {
+                c: con_escenario(serie, region.clima[c], t.siguiente(), futuros[-1])
+                for c, serie in region.mensual.items()
+            }
+            escenario = region.variables(futuros, extendida)
+            for e in grupo:
+                for h, mes in zip(HORIZONTES[1:], futuros, strict=True):
+                    feats = vector(escenario.get((e.codigo, mes)))
+                    if feats is not None:
+                        instancias.append(Instancia(e.id, mes, feats))
+                        destino[(e.id, mes)] = (t, h)
+
         if not instancias:
             return resultado, []
         respuesta = self.predictores[ranura].predecir(instancias)
@@ -200,13 +281,14 @@ class GenerarPredicciones:
             )
         registros = []
         for inferido in respuesta.resultados:
-            objetivo = inferido.fecha_base.siguiente()
+            base, horizonte = destino[(inferido.estacion_id, inferido.fecha_base)]
+            objetivo = base.desplazar(horizonte)
             ajuste = self.ajuste.aplicar(inferido.probabilidad, objetivo, registros_enso)
             registros.append(
                 PrediccionRegistro(
                     estacion_id=inferido.estacion_id,
                     modelo_version_id=modelo.id,
-                    fecha_base=inferido.fecha_base,
+                    fecha_base=base,
                     fecha_objetivo=objetivo,
                     probabilidad_modelo=round(inferido.probabilidad, 4),
                     riesgo_ajustado=ajuste.riesgo_ajustado,
@@ -220,17 +302,14 @@ class GenerarPredicciones:
                     ).value,
                     umbral=respuesta.umbral,
                     modelo_version=modelo.version,
+                    horizonte=horizonte,
+                    es_escenario=horizonte > 1,
                 )
             )
         self.predicciones.guardar(registros)
-        resultado.generadas = len(registros)
+        resultado.generadas = sum(1 for r in registros if r.horizonte == 1)
+        resultado.escenarios = len(registros) - resultado.generadas
         return resultado, registros
-
-    def _candidatas(self, precip: Mapping[Mes, float | None]) -> list[Mes]:
-        if not precip:
-            return []
-        ultimo = max(precip)
-        return [ultimo.anterior(i) for i in range(self.reglas.meses_busqueda_fecha_base)]
 
 
 # ══════════════════════════════ Mapa (CU-26) ══════════════════════════════
@@ -470,14 +549,62 @@ def _propiedades_zona(z: RiesgoZona, enso: object) -> dict[str, object]:
 # ══════════════════════════════ Carga de datos (CU-06) ══════════════════════════════
 
 
+def spi_para_guardar(valor: float) -> float:
+    """El notebook no acota el SPI; la tabla `spi` (solo para mostrar) lo guarda en ±3,5."""
+    return round(max(-LIMITE_SPI, min(LIMITE_SPI, valor)), 3)
+
+
 @dataclass
 class CargarDatos:
+    """CU-06: carga de datos diarios → mensual → SPI (parámetros FIJOS) → verificación → predicción."""
+
     estaciones: EstacionRepository
     mediciones: MedicionRepository
-    calculador: CalculadorSPI
+    predicciones: PrediccionRepository
     generar: GenerarPredicciones
     invalidar: Callable[[], None]
     reglas: ReglasNegocio
+    reloj: RelojPort
+
+    def previsualizar(
+        self, contenido: bytes, codigo: str, periodo: Mes, lectura: LecturaCSV
+    ) -> dict[str, object]:
+        """Resumen de un CSV mensual de una estación, SIN guardar nada (el admin confirma después)."""
+        estacion = self.estaciones.por_codigos({codigo}).get(codigo)
+        if estacion is None:
+            raise ErrorValidacion(
+                f"la estación {codigo} no está registrada en Qhawai", tipo="estacion-desconocida"
+            )
+        sha = hashlib.sha256(contenido).hexdigest()
+        dias = {f.fecha: f.dia.precipitacion_mm for f in lectura.filas}
+        mes = agregar_serie(dias, self.reglas.agregacion).get(periodo)
+        cargados = self.mediciones.meses_cargados(estacion.id)
+        valores = [f.dia for f in lectura.filas]
+
+        def media(nombre: str) -> float | None:
+            datos = [getattr(d, nombre) for d in valores if getattr(d, nombre) is not None]
+            return round(sum(datos) / len(datos), 1) if datos else None
+
+        return {
+            "sha256": sha,
+            "duplicado": self.mediciones.carga_por_hash(sha) is not None,
+            "estacion": {"id": estacion.id, "codigo": estacion.codigo, "nombre": estacion.nombre},
+            "periodo": str(periodo),
+            "dias_en_mes": periodo.dias(),
+            "filas_leidas": lectura.filas_leidas,
+            "filas_validas": len(lectura.filas),
+            "dias_con_lluvia_valida": mes.dias_validos if mes else 0,
+            "dias_sin_dato": periodo.dias() - (mes.dias_validos if mes else 0),
+            "minimo_dias_validos": math.ceil(self.reglas.agregacion.min_fraccion_dias_validos * periodo.dias()),
+            "mes_valido": bool(mes and not mes.es_nulo),
+            "precipitacion_mes_mm": mes.precipitacion_mm if mes else None,
+            "temp_max_media_c": media("temp_max_c"),
+            "temp_min_media_c": media("temp_min_c"),
+            "humedad_media": media("humedad_rel"),
+            "rechazos": [{"fila": n, "motivo": m} for n, m in lectura.rechazos[:100]],
+            "reemplaza": periodo in cargados,
+            "origen_previo": cargados.get(periodo),
+        }  # fmt: skip
 
     def __call__(
         self,
@@ -485,6 +612,9 @@ class CargarDatos:
         nombre_archivo: str,
         lectura: LecturaCSV,
         usuario_id: uuid.UUID | None,
+        periodo: Mes | None = None,
+        origen: str = "carga",
+        generar: bool = True,
     ) -> dict[str, object]:
         sha = hashlib.sha256(contenido).hexdigest()
         previa = self.mediciones.carga_por_hash(sha)
@@ -498,6 +628,11 @@ class CargarDatos:
         for fila in lectura.filas:
             estacion = estaciones.get(fila.codigo)
             if estacion is None:
+                if periodo is not None:  # CSV de una sola estación: no se carga nada
+                    raise ErrorValidacion(
+                        f"la estación {fila.codigo} no está registrada en Qhawai",
+                        tipo="estacion-desconocida",
+                    )
                 rechazos.append((fila.numero, f"estacion_codigo desconocido: {fila.codigo}"))
                 continue
             por_estacion[estacion.id][fila.fecha] = fila.dia
@@ -507,8 +642,16 @@ class CargarDatos:
                 rechazos=[{"fila": n, "motivo": m} for n, m in sorted(rechazos)[:100]],
             )  # fmt: skip
 
-        resultados, insertadas, actualizadas, meses, nulos, recalibradas = [], 0, 0, 0, 0, []
+        resultados, insertadas, actualizadas, meses, nulos = [], 0, 0, 0, 0
+        spi3_afectado: dict[int, dict[Mes, float]] = {}
         for estacion_id, nuevos in por_estacion.items():
+            parametros = self.mediciones.parametros(estacion_id)
+            if not parametros.get(3):
+                raise Conflicto(
+                    "faltan los parámetros SPI de la estación: ejecute "
+                    "`qhawai importar-parametros-spi spi_params.json`",
+                    tipo="sin-parametros-spi", estacion_id=estacion_id,
+                )  # fmt: skip
             existentes = self.mediciones.diarios(estacion_id)
             actualizadas += sum(1 for f in nuevos if f in existentes)
             insertadas += sum(1 for f in nuevos if f not in existentes)
@@ -520,34 +663,42 @@ class CargarDatos:
             meses += len(afectados)
             nulos += sum(1 for m in afectados if mensual[m].es_nulo)
             precip = {m: v.precipitacion_mm for m, v in mensual.items()}
-            parametros = self.mediciones.parametros(estacion_id)
-            # Un mes m entra en las sumas que terminan en m…m+5: influye en la calibración
-            # exactamente cuando m ≤ fin del periodo de calibración.
-            toca_calibracion = min(afectados) <= self.reglas.calibracion.hasta
-            recalibrar = toca_calibracion or not parametros
-            if recalibrar:
-                parametros = {
-                    e: self.calculador.calibrar(precip, e, self.reglas.calibracion) for e in (3, 6)
-                }
-                recalibradas.append(estacion_id)
-            spi = {e: self.calculador.calcular(precip, e, parametros.get(e, {})) for e in (3, 6)}
+            # SPI con los parámetros gamma del ajuste 1993-2014: NUNCA se reajustan (sin fuga).
+            spi = {e: serie_spi(precip, e, parametros.get(e, {})) for e in (3, 6)}
+            spi3_afectado[estacion_id] = {
+                m: v for m in afectados if (v := spi[3].get(m)) is not None
+            }
             resultados.append(
                 ResultadoEstacion(
-                    estacion_id, nuevos, mensual, spi, parametros if recalibrar else None
+                    estacion_id, nuevos, mensual,
+                    {e: {m: spi_para_guardar(v) for m, v in s.items() if v is not None} for e, s in spi.items()},
+                    origen=origen,
                 )
-            )
+            )  # fmt: skip
         carga_id = self.mediciones.aplicar_carga(
             RegistroCarga(usuario_id, nombre_archivo[:255], sha, lectura.filas_leidas, insertadas,
                           actualizadas, len(rechazos), lectura.valores_nulos, meses, nulos),
             resultados,
         )  # fmt: skip
+        # Verificación: lo que se predijo para estos meses frente al SPI-3 real.
+        ahora = self.reloj.ahora()
+        verificadas = sum(
+            self.predicciones.verificar(estacion_id, mes, valor, ahora)
+            for estacion_id, por_mes in spi3_afectado.items()
+            for mes, valor in por_mes.items()
+        )
         self.invalidar()
-        estado_predicciones = "generadas"
-        try:
-            self.generar(estacion_ids=list(por_estacion))
-        except (ServicioNoDisponible, ErrorServicioExterno, Conflicto) as error:
-            log.warning("predicciones pendientes tras la carga %s: %s", carga_id, error)
-            estado_predicciones = "pendientes"
+        estado_predicciones = "omitidas"
+        if generar:
+            estado_predicciones = "generadas"
+            try:
+                # Con periodo: se recalcula ese mes para TODAS las estaciones (spi3_reg cambia).
+                self.generar(fecha_base=periodo) if periodo else self.generar(
+                    estacion_ids=list(por_estacion)
+                )
+            except (ServicioNoDisponible, ErrorServicioExterno, Conflicto) as error:
+                log.warning("predicciones pendientes tras la carga %s: %s", carga_id, error)
+                estado_predicciones = "pendientes"
         return {
             "carga_id": carga_id,
             "sha256": sha,
@@ -560,9 +711,32 @@ class CargarDatos:
             "meses_recalculados": meses,
             "meses_nulos": nulos,
             "estaciones_afectadas": sorted(por_estacion),
-            "estaciones_recalibradas": sorted(recalibradas),
+            "spi3": {str(m): round(v, 3) for por_mes in spi3_afectado.values() for m, v in por_mes.items()}
+            if periodo else None,
+            "predicciones_verificadas": verificadas,
             "predicciones": estado_predicciones,
+        }  # fmt: skip
+
+
+def importar_parametros_spi(
+    estaciones: EstacionRepository, mediciones: MedicionRepository, datos: Mapping
+) -> dict[str, int]:
+    """Carga `spi_params.json` (exportado por el notebook) en la tabla de parámetros."""
+    from qhawai_features.variables_modelo import leer_parametros_spi
+
+    por_codigo = leer_parametros_spi(datos)
+    registradas = estaciones.por_codigos(por_codigo)
+    guardados = {}
+    for codigo, escalas in por_codigo.items():
+        e = registradas.get(codigo)
+        if e is None:
+            continue
+        limpio = {
+            k: {m: p for m, p in meses.items() if p is not None} for k, meses in escalas.items()
         }
+        mediciones.guardar_parametros(e.id, limpio, str(datos.get("periodo_ajuste", "1993-2014")))
+        guardados[codigo] = sum(len(v) for v in limpio.values())
+    return guardados
 
 
 # ══════════════════════════════ ENSO (CU-22) ══════════════════════════════

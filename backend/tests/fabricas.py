@@ -124,5 +124,22 @@ def cargar(c: Contenedor, contenido: bytes, nombre: str = "datos.csv") -> dict:
 
     from qhawai.adaptadores.entrada.lector_csv import leer_csv
 
+    preparar_parametros(c, contenido)
     lectura = leer_csv(contenido, None, date(1993, 1, 1), date(2026, 12, 31))
     return c.cargar_datos(contenido, nombre, lectura, None)
+
+
+_CACHE_PARAMETROS: dict[bytes, dict] = {}
+
+
+def preparar_parametros(c: Contenedor, contenido: bytes) -> None:
+    """Parámetros SPI fijos para los datos sintéticos (en producción vienen de spi_params.json)."""
+    from qhawai.adaptadores.entrada.datos_sinteticos import parametros_sinteticos
+    from qhawai.aplicacion.casos_uso.pipeline import importar_parametros_spi
+
+    primera = c.repos.estaciones.listar_activas()[0]
+    if c.repos.mediciones.parametros(primera.id):
+        return
+    if contenido not in _CACHE_PARAMETROS:
+        _CACHE_PARAMETROS[contenido] = parametros_sinteticos(contenido)
+    importar_parametros_spi(c.repos.estaciones, c.repos.mediciones, _CACHE_PARAMETROS[contenido])

@@ -54,3 +54,38 @@ def generar_csv(
             )
             dia += timedelta(days=1)
     return salida.getvalue().encode()
+
+
+def parametros_sinteticos(contenido: bytes, hasta_anio: int = 2014) -> dict:
+    """Parámetros gamma con el formato de `spi_params.json`, ajustados sobre datos SINTÉTICOS.
+
+    Solo para demo y pruebas: la app NUNCA ajusta parámetros con datos reales; los reales los
+    exporta el notebook (ajuste 1993-2014) y se cargan con `qhawai importar-parametros-spi`.
+    """
+    from collections import defaultdict
+
+    from qhawai_features.agregacion import ConfigAgregacion, agregar_serie, normalizar_valor
+    from qhawai_features.mes import Mes
+    from qhawai_features.spi import CalculadorSPIGammaMLE, PeriodoCalibracion
+
+    diarios: dict[str, dict[date, float | None]] = defaultdict(dict)
+    for fila in csv.DictReader(io.StringIO(contenido.decode())):
+        valor = "0" if fila["precipitacion_mm"] == "-888" else fila["precipitacion_mm"]
+        diarios[fila["estacion_codigo"]][date.fromisoformat(fila["fecha"])] = normalizar_valor(
+            valor
+        )
+    periodo = PeriodoCalibracion(Mes(1993, 1), Mes(hasta_anio, 12))
+    calculador = CalculadorSPIGammaMLE()
+    estaciones = {}
+    for codigo, dias in diarios.items():
+        mensual = {
+            m: v.precipitacion_mm for m, v in agregar_serie(dias, ConfigAgregacion()).items()
+        }
+        estaciones[codigo] = {
+            f"spi{k}": {
+                str(m): {"q": p.prob_cero, "alfa": p.alfa, "beta": p.beta}
+                for m, p in calculador.calibrar(mensual, k, periodo).items()
+            }
+            for k in (3, 6)
+        }
+    return {"periodo_ajuste": f"1993-{hasta_anio}", "escalas": [3, 6], "estaciones": estaciones}

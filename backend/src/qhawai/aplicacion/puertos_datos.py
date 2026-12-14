@@ -23,6 +23,7 @@ class DiaMedido:
     precipitacion_mm: float | None
     temp_max_c: float | None = None
     temp_min_c: float | None = None
+    humedad_rel: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +50,8 @@ class ResultadoEstacion:
     diarios: dict[date, DiaMedido]
     mensual: dict[Mes, ValorMensual]
     spi: dict[int, dict[Mes, float]]
-    parametros: dict[int, dict[int, ParametrosSPI]] | None  # None = no se recalibró
+    parametros: dict[int, dict[int, ParametrosSPI]] | None = None  # se guardan solo si no es None
+    origen: str = "carga"  # historico (Excel SENAMHI 1993-2025) | carga (CSV mensual del admin)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +80,15 @@ class MedicionRepository(Protocol):
 
     def mensual(self, estacion_id: int) -> dict[Mes, float | None]: ...
     def spi_serie(self, estacion_id: int, escala: int) -> dict[Mes, float]: ...
+    def guardar_parametros(
+        self, estacion_id: int, parametros: Mapping[int, Mapping[int, ParametrosSPI]], periodo: str
+    ) -> None:
+        """Guarda los parámetros gamma FIJOS (spi_params.json). Nunca se recalculan en la app."""
+        ...
+
+    def meses_cargados(self, estacion_id: int) -> dict[Mes, str]:
+        """Mes → origen de los meses que ya tienen dato mensual."""
+        ...
 
 
 # ───────────────────────────── Modelos (M7) ─────────────────────────────
@@ -135,6 +146,16 @@ class ModeloRepository(Protocol):
         usuario_id: uuid.UUID | None,
         ahora: datetime,
     ) -> None: ...
+    def guardar_detalle(
+        self,
+        version: str,
+        algoritmo: str,
+        umbral: float,
+        features: Sequence[str],
+        metricas: Mapping[str, Any],
+    ) -> None:
+        """Guarda algoritmo, umbral, variables y métricas de una versión (aunque no se active)."""
+        ...
 
 
 # ───────────────────────────── Predictor (ml-service) ─────────────────────────────
@@ -177,12 +198,24 @@ class InfoModelo:
     cargado_en: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class FilaEntrenamiento:
+    anio: int
+    variables: Mapping[str, float]
+    sequia_t1: int
+
+
 class PredictorPort(Protocol):
     def predecir(self, instancias: Sequence[Instancia]) -> RespuestaInferencia: ...
     def info(self) -> InfoModelo: ...
     def recargar(
         self, version: str, sha256_artefacto: str, sha256_metadatos: str
     ) -> InfoModelo: ...
+    def entrenar(
+        self, version: str, variables: Sequence[str], filas: Sequence[FilaEntrenamiento]
+    ) -> dict[str, Any]:
+        """Entrena un candidato (procedimiento del notebook) sin activarlo."""
+        ...
 
 
 # ───────────────────────────── Predicciones ─────────────────────────────
@@ -205,6 +238,12 @@ class PrediccionRegistro:
     umbral: float
     modelo_version: str = ""
     creado_en: datetime | None = None
+    horizonte: int = 1  # meses entre fecha_base (último mes observado) y fecha_objetivo
+    es_escenario: bool = False  # t+2 y t+3: la lluvia futura se rellena con la climatología
+    sequia_real: bool | None = None  # verificación: SPI-3 real del mes objetivo ≤ −1
+    spi3_real: float | None = None
+    acierto: bool | None = None
+    verificado_en: datetime | None = None
 
 
 class PrediccionRepository(Protocol):
@@ -221,6 +260,17 @@ class PrediccionRepository(Protocol):
     def ultima_fecha_objetivo(self, modelo_version_id: int) -> Mes | None: ...
     def en_ventana(self, desde: Mes, hasta: Mes) -> list[PrediccionRegistro]: ...
     def ultimas_por_estacion(self, modelo_version_id: int) -> dict[int, PrediccionRegistro]: ...
+    def escenarios(self, modelo_version_id: int) -> list[PrediccionRegistro]:
+        """Predicciones de horizonte 2 y 3 hechas desde la última fecha base de cada estación."""
+        ...
+
+    def verificar(
+        self, estacion_id: int, fecha_objetivo: Mes, spi3_real: float, ahora: datetime
+    ) -> int:
+        """Registra el SPI-3 real en todas las predicciones de ese mes y estación."""
+        ...
+
+    def verificadas(self, desde: Mes, hasta: Mes) -> list[PrediccionRegistro]: ...
 
 
 class EnsoRepository(Protocol):

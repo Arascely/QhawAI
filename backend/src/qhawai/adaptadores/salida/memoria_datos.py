@@ -12,6 +12,7 @@ from typing import Any
 
 from qhawai_features.mes import Mes
 from qhawai_features.spi import ParametrosSPI
+from qhawai_features.variables_modelo import VARIABLES_MODELO
 from shapely.geometry import mapping
 
 from qhawai.aplicacion.puertos import EstacionDTO, PuntoSPI
@@ -78,6 +79,7 @@ class MedicionesMemoria:
         self.parametros_por_estacion: dict[int, dict[int, dict[int, ParametrosSPI]]] = {}
         self.cargas: dict[str, int] = {}
         self.registros: list[RegistroCarga] = []
+        self.origenes: dict[int, dict[Mes, str]] = {}
 
     def carga_por_hash(self, sha256: str) -> int | None:
         return self.cargas.get(sha256)
@@ -96,6 +98,11 @@ class MedicionesMemoria:
             self.mensual_por_estacion[r.estacion_id] = {
                 m: v.precipitacion_mm for m, v in r.mensual.items()
             }
+            nuevos = {Mes.de_fecha(f) for f in r.diarios}
+            origenes = self.origenes.setdefault(r.estacion_id, {})
+            for m in r.mensual:
+                if m in nuevos or m not in origenes:
+                    origenes[m] = r.origen
             for escala, serie in r.spi.items():
                 self.spi_por_estacion[(r.estacion_id, escala)] = dict(serie)
             if r.parametros is not None:
@@ -110,6 +117,12 @@ class MedicionesMemoria:
 
     def spi_serie(self, estacion_id: int, escala: int) -> dict[Mes, float]:
         return dict(self.spi_por_estacion.get((estacion_id, escala), {}))
+
+    def guardar_parametros(self, estacion_id, parametros, periodo: str) -> None:
+        self.parametros_por_estacion[estacion_id] = {k: dict(v) for k, v in parametros.items()}
+
+    def meses_cargados(self, estacion_id: int) -> dict[Mes, str]:
+        return dict(self.origenes.get(estacion_id, {}))
 
     # SerieRepository (compatibilidad con el puerto del enunciado)
     def obtener_spi(
@@ -164,17 +177,24 @@ class ModelosMemoria:
     ) -> VersionModelo:
         if version in self.versiones:
             raise Conflicto("la versión ya está registrada")
+        # (versión, ranura) se guardan juntos; el id es correlativo.
         v = VersionModelo(len(self.versiones) + 1, version, sha256_artefacto, sha256_metadatos,
                           "registrado", datetime.now())  # fmt: skip
         self.versiones[version] = v
         return v
+
+    def guardar_detalle(self, version, algoritmo, umbral, features, metricas) -> None:
+        v = self.versiones[version]
+        v.algoritmo, v.umbral, v.metricas = algoritmo, umbral, dict(metricas)
+        v.features = tuple(FeatureModelo(f, f) for f in features)
 
     def asignar(
         self, ranura: str, version: VersionModelo, info: InfoModelo, usuario_id, ahora
     ) -> None:
         v = self.versiones[version.version]
         v.algoritmo, v.features, v.umbral = info.algoritmo, info.features, info.umbral
-        v.metricas, v.mes_ciclico, v.estado = dict(info.metricas), info.mes_ciclico, "en_uso"
+        v.metricas = v.metricas or dict(info.metricas)
+        v.mes_ciclico, v.estado = info.mes_ciclico, "en_uso"
         self.asignadas[ranura] = v.version
         for otra in self.versiones.values():
             if otra.version not in self.asignadas.values() and otra.estado == "en_uso":
@@ -182,17 +202,57 @@ class ModelosMemoria:
 
 
 class PrediccionesMemoria:
+    """Las consultas por fecha/estación devuelven solo horizonte 1; los escenarios van aparte."""
+
     def __init__(self) -> None:
-        self.datos: dict[tuple[int, Mes, int], PrediccionRegistro] = {}
+        self.todas: dict[tuple[int, Mes, int, int], PrediccionRegistro] = {}
+
+    @property
+    def datos(self) -> dict[tuple[int, Mes, int], PrediccionRegistro]:
+        return {(e, f, m): p for (e, f, m, h), p in self.todas.items() if h == 1}
 
     def guardar(self, predicciones: Sequence[PrediccionRegistro]) -> None:
         for p in predicciones:
-            clave = (p.estacion_id, p.fecha_objetivo, p.modelo_version_id)
-            previa = self.datos.get(clave)
+            clave = (p.estacion_id, p.fecha_objetivo, p.modelo_version_id, p.horizonte)
+            previa = self.todas.get(clave)
             version = p.modelo_version or (previa.modelo_version if previa else "")
-            self.datos[clave] = replace(
-                p, modelo_version=version, creado_en=previa.creado_en if previa else datetime.now()
-            )
+            verificacion = {}
+            if previa and previa.verificado_en and p.verificado_en is None:
+                verificacion = {"sequia_real": previa.sequia_real, "spi3_real": previa.spi3_real,
+                                "verificado_en": previa.verificado_en,
+                                "acierto": p.es_sequia == previa.sequia_real}  # fmt: skip
+            self.todas[clave] = replace(
+                p, modelo_version=version, creado_en=previa.creado_en if previa else datetime.now(),
+                **verificacion,
+            )  # fmt: skip
+
+    def escenarios(self, modelo_version_id: int) -> list[PrediccionRegistro]:
+        ultimas = self.ultimas_por_estacion(modelo_version_id)
+        return sorted(
+            (p for (e, _, m, h), p in self.todas.items()
+             if m == modelo_version_id and h > 1 and e in ultimas and p.fecha_base == ultimas[e].fecha_base),
+            key=lambda p: (p.estacion_id, p.horizonte),
+        )  # fmt: skip
+
+    def verificar(self, estacion_id: int, fecha_objetivo: Mes, spi3_real: float, ahora) -> int:
+        n = 0
+        for clave, p in self.todas.items():
+            if clave[0] == estacion_id and clave[1] == fecha_objetivo:
+                real = spi3_real <= -1.0
+                self.todas[clave] = replace(p, sequia_real=real, spi3_real=spi3_real,
+                                            acierto=p.es_sequia == real, verificado_en=ahora)  # fmt: skip
+                n += 1
+        return n
+
+    def verificadas(self, desde: Mes, hasta: Mes) -> list[PrediccionRegistro]:
+        return sorted(
+            (
+                p
+                for p in self.todas.values()
+                if p.verificado_en and desde <= p.fecha_objetivo <= hasta
+            ),
+            key=lambda p: (p.fecha_objetivo, p.estacion_id, p.horizonte),
+        )
 
     def por_fecha(self, fecha_objetivo: Mes, modelo_version_id: int) -> list[PrediccionRegistro]:
         return sorted(
@@ -325,11 +385,7 @@ class MapaMemoria:
         )  # fmt: skip
 
 
-FEATURES_EJEMPLO = tuple(
-    FeatureModelo(n, n)
-    for n in ("precip_t", "precip_t1", "precip_t2", "precip_t3", "spi3_t", "spi6_t",
-              "mes_sin", "mes_cos", "altitud_m", "latitud", "longitud")
-)  # fmt: skip
+FEATURES_EJEMPLO = tuple(FeatureModelo(n, n) for n in VARIABLES_MODELO)
 
 
 class PredictorFalso:
@@ -350,9 +406,9 @@ class PredictorFalso:
         self.llamadas += 1
         resultados = []
         for i in instancias:
-            if "spi3_t" not in i.features:
+            if "spi3" not in i.features:
                 raise ErrorServicioExterno("faltan features", tipo="features-incompatibles")
-            z = -1.8 * i.features["spi3_t"] - 1.0 + self.sesgo
+            z = -1.8 * i.features["spi3"] - 1.0 + self.sesgo
             p = round(1 / (1 + math.exp(-z)), 4)
             resultados.append(ResultadoInferencia(i.estacion_id, i.fecha_base, p, p >= self.umbral))
         return RespuestaInferencia(self.version, self.umbral, resultados, "f" * 64)
@@ -361,6 +417,19 @@ class PredictorFalso:
         return InfoModelo(
             self.version, "Falso", FEATURES_EJEMPLO, self.umbral, "f" * 64, "e" * 64, "1.9.1"
         )
+
+    def entrenar(self, version, variables, filas) -> dict[str, Any]:
+        """Candidato falso: métricas fijas (sirve para probar la regla de activación)."""
+        self.entrenamientos = getattr(self, "entrenamientos", 0) + 1
+        f1 = getattr(self, "f1_candidato", 0.65)
+        return {
+            "version": version, "algoritmo": "Falso", "umbral": self.umbral,
+            "metricas": {c: {"f1": f1, "recall": 0.8, "exactitud_balanceada": 0.8, "n": 10}
+                         for c in ("entrenamiento", "validacion", "prueba")},
+            "metricas_activo_prueba": {"f1": getattr(self, "f1_activo", 0.636), "recall": 0.8, "n": 10},
+            "sha256_artefacto": "a" * 64, "sha256_metadatos": "b" * 64,
+            "filas": {"entrenamiento": len(filas), "validacion": 0, "prueba": 0},
+        }  # fmt: skip
 
     def recargar(self, version: str, sha256_artefacto: str, sha256_metadatos: str) -> InfoModelo:
         self.version = version

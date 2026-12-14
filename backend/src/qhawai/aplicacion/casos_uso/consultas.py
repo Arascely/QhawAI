@@ -168,12 +168,21 @@ class ServicioConsultas:
                 }
             nombres = {e.id: e.nombre for e in self.estaciones.listar_activas()}
             preds = self.predicciones.por_fecha(objetivo, modelo.id)
+            bases = {p.estacion_id: p.fecha_base for p in preds}
+            escenarios = [
+                s for s in self.predicciones.escenarios(modelo.id)
+                if bases.get(s.estacion_id) == s.fecha_base
+            ]  # fmt: skip
             return {
                 "fecha_objetivo": str(objetivo),
                 "ranura": ranura,
                 "modelo_version": modelo.version,
                 "enso": _enso(preds[0]) if preds else None,
                 "predicciones": [_prediccion(p, ranura, nombres.get(p.estacion_id)) for p in preds],
+                # t+2 y t+3: escenario con lluvia climatológica, NO es una predicción del modelo.
+                "escenarios": [
+                    _prediccion(p, ranura, nombres.get(p.estacion_id)) for p in escenarios
+                ],
             }
 
         return self._cacheado(
@@ -323,6 +332,11 @@ def _prediccion(p: PrediccionRegistro, ranura: str, nombre: str | None) -> dict:
         "umbral": p.umbral,
         "modelo_version": p.modelo_version,
         "ranura": ranura,
+        "horizonte": p.horizonte,
+        "es_escenario": p.es_escenario,
+        "sequia_real": p.sequia_real,
+        "spi3_real": p.spi3_real,
+        "acierto": p.acierto,
         "creado_en": p.creado_en,
     }
 

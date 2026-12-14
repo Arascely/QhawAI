@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from qhawai_features.agregacion import ConfigAgregacion, ModoAgregacion
 from qhawai_features.mes import Mes
-from qhawai_features.spi import CalculadorSPIGammaMLE, PeriodoCalibracion
+from qhawai_features.spi import PeriodoCalibracion
 
 from qhawai.aplicacion.casos_uso.consultas import ServicioConsultas, TTLs
 from qhawai.aplicacion.casos_uso.modelos import ServicioModelos
@@ -80,7 +80,7 @@ def _registrar_nucleo(c: Contenedor, r: Repos) -> None:
         invalidar=invalidar,
         precalcular_mapa=precalcular,
         generar_predicciones=generar,
-        cargar_datos=CargarDatos(r.estaciones, r.mediciones, CalculadorSPIGammaMLE(), generar, invalidar, reglas),
+        cargar_datos=CargarDatos(r.estaciones, r.mediciones, r.predicciones, generar, invalidar, reglas, c.reloj),
         registrar_enso=RegistrarENSO(r.enso, r.modelos, r.predicciones, ajuste, reglas, precalcular, invalidar),
         modelos_servicio=ServicioModelos(
             r.modelos, r.predictores, r.predicciones, r.mediciones, r.estaciones, c.reloj, generar, invalidar
