@@ -141,9 +141,9 @@ export function PaginaAcerca() {
       <section className="panel content-panel mt-5"><h2>Limitaciones y riesgos</h2>
         <ul className="lista">{limitaciones.map(l => <li key={l}>{l}</li>)}</ul>
       </section>
-      <section className="panel content-panel mt-5"><h2>Curso y equipo</h2>
+      <section className="panel content-panel mt-5"><h2>Curso y autora</h2>
         <p className="mt-3 muted">Inteligencia Artificial I (IS-484) · Escuela de Ingeniería de Sistemas · UNSCH · semestre 2026-II.</p>
-        <p className="mt-1 muted">Autores: equipo estudiantil del curso (nombres por completar).</p>
+        <p className="mt-1 muted">Autora: Grissel Rodriguez.</p>
       </section>
     </>
   )
