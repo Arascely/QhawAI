@@ -9,12 +9,13 @@
 ## Commits firmados con SSH (SEG-20)
 
 ```bash
-ssh-keygen -t ed25519 -C "tu-correo" -f ~/.ssh/qhawai_firma
-git config --global gpg.format ssh
-git config --global user.signingkey ~/.ssh/qhawai_firma.pub
-git config --global commit.gpgsign true
-# En GitHub: Settings → SSH and GPG keys → New SSH key → Key type: "Signing key"
+./scripts/configurar_firma.sh                    # clave ~/.ssh/qhawai_firma + git config local del repo
+SUBIR_A_GITHUB=1 ./scripts/configurar_firma.sh   # además la registra en GitHub como «Signing key» (gh)
+git log --show-signature -1                      # debe decir «Good "git" signature»
 ```
+
+El script solo configura este repositorio (`git config --local`). Los commits anteriores quedan
+sin firma; `main` solo acepta «Squash and merge», y ese commit lo firma GitHub.
 
 ## Protección de `main` (SEG-21)
 
