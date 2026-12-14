@@ -302,3 +302,15 @@
     .section-heading .help [role=tooltip] { left: auto; right: -48px; transform: none; }
   }
 }
+
+/* Pantalla mientras se recupera la sesión (modo API). */
+.cargando-app {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  color: var(--muted, #5b6b66);
+}
+
+.escenarios { border-top: 1px dashed var(--edge, #e8ddca); padding-top: 0.75rem; }
+.escenarios h3 { font-weight: 600; }
+.escenarios ul { margin: 0.25rem 0; }

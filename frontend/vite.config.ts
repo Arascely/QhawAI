@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/vite';
 const API = process.env.VITE_PROXY_API ?? 'http://localhost:8000';
 const RUTAS_API = [
   '/auth', '/cuenta', '/mapa', '/estaciones', '/planes', '/suscripciones', '/admin', '/dev',
-  '/zonas', '/predicciones', '/enso', '/health',
+  '/zonas', '/predicciones', '/desempeno', '/enso', '/health',
 ];
 
 export default defineConfig({

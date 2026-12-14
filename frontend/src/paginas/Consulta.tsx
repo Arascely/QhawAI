@@ -7,7 +7,7 @@ import {
 import { GraficoSerie } from '../componentes/GraficoSerie'
 import { COLOR_NIVEL, MapaEstaciones } from '../componentes/MapaEstaciones'
 import {
-  aniosDisponibles, decimal, esSequia, estaciones, estacionesActivas, guardarEstacion, mesAnterior, mesesPronosticados,
+  escenarios, aniosDisponibles, decimal, esSequia, estaciones, estacionesActivas, guardarEstacion, mesAnterior, mesesPronosticados,
   modeloFinal, nivel, nombreMes, porcentaje, prediccion, restablecerEstaciones, serie, ultimoMesPronosticado, umbral, umbralMedio,
 } from '../data/fuente'
 import type { Estacion } from '../data/tipos'
@@ -111,6 +111,21 @@ function LeyendaMapa() {
 
 // ══════════════════════════════ Predicción ══════════════════════════════
 
+/** t+2 y t+3 desde el mismo último mes observado. NO son predicciones del modelo validadas. */
+function Escenarios({ codigo, mes }: { codigo: string; mes: string }) {
+  const lista = escenarios(codigo).filter(e => mesAnterior(mes) === e.fechaBase)
+  if (!lista.length) return null
+  return (
+    <div className="escenarios mt-4">
+      <h3>Escenario de los meses siguientes</h3>
+      <ul>{lista.map(e => (
+        <li key={e.horizonte}>{nombreMes(e.mesObjetivo)} (t+{e.horizonte}): <strong>{porcentaje(e.probabilidad)}</strong></li>
+      ))}</ul>
+      <p className="muted">Escenario, no pronóstico: supone que la lluvia de los meses intermedios será la normal (promedio 1993-2014). El modelo solo se evaluó a un mes.</p>
+    </div>
+  )
+}
+
 export function PaginaPrediccion() {
   const lista = estacionesActivas()
   const meses = mesesPronosticados()
@@ -165,6 +180,7 @@ export function PaginaPrediccion() {
                 <p className="observado">Lo observado ese mes: <strong>{resultado.observado ? 'hubo sequía' : 'no hubo sequía'}</strong>
                   {esSequia(resultado) === resultado.observado ? ' · el modelo acertó.' : ' · el modelo falló.'}</p>
               )}
+              <Escenarios codigo={estacion.codigo} mes={consulta.mes} />
             </>
           )}
         </section>

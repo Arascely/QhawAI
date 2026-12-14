@@ -35,7 +35,9 @@ export function PaginaLogin() {
   const [errores, setErrores] = useState<{ correo?: string; contrasena?: string }>({})
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null)
 
-  function enviar(e: FormEvent) {
+  const [enviando, setEnviando] = useState(false)
+
+  async function enviar(e: FormEvent) {
     e.preventDefault()
     const nuevos: typeof errores = {}
     if (!correo.trim()) nuevos.correo = 'Ingresa tu correo.'
@@ -44,11 +46,14 @@ export function PaginaLogin() {
     setErrores(nuevos)
     setMensaje(null)
     if (Object.keys(nuevos).length) return
+    setEnviando(true)
     try {
-      ingresar(correo, contrasena, recordarme)
+      await ingresar(correo, contrasena, recordarme)
       irA('inicio')
     } catch (error) {
       setMensaje({ tipo: 'error', texto: error instanceof ErrorAuth ? error.message : 'No se pudo iniciar sesión.' })
+    } finally {
+      setEnviando(false)
     }
   }
 
@@ -62,12 +67,14 @@ export function PaginaLogin() {
         <div className="auth-row">
           <label className="check"><input type="checkbox" checked={recordarme} onChange={e => setRecordarme(e.target.checked)} /> Recordarme</label>
           <button type="button" className="link-button" onClick={() => setMensaje({ tipo: 'info',
-            texto: 'Pide al administrador que restablezca tu contraseña desde «Gestión de usuarios». Te dará una contraseña temporal.' })}>
+            texto: AUTH_SIMULADA
+              ? 'Pide al administrador que restablezca tu contraseña desde «Gestión de usuarios». Te dará una contraseña temporal.'
+              : 'Pide al administrador de Qhawai que restablezca tu contraseña.' })}>
             ¿Olvidaste tu contraseña?
           </button>
         </div>
         {mensaje && <Aviso tipo={mensaje.tipo}>{mensaje.texto}</Aviso>}
-        <button className="primary-button w-full" type="submit">Ingresar</button>
+        <button className="primary-button w-full" type="submit" disabled={enviando}>{enviando ? 'Ingresando…' : 'Ingresar'}</button>
       </form>
       <p className="auth-switch">¿No tienes cuenta? <a href="#registro">Crear una cuenta</a></p>
       {AUTH_SIMULADA && (
@@ -86,15 +93,16 @@ export function PaginaRegistro() {
   const { registrar } = useSesion()
   const [datos, setDatos] = useState({ nombre: '', correo: '', contrasena: '', confirmacion: '' })
   const [errores, setErrores] = useState<Partial<Record<keyof typeof datos, string>>>({})
-  const [mensaje, setMensaje] = useState<string | null>(null)
+  const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'ok'; texto: string } | null>(null)
   const cambiar = (campo: keyof typeof datos) => (e: { target: { value: string } }) => setDatos({ ...datos, [campo]: e.target.value })
+  const minimo = AUTH_SIMULADA ? 8 : 12 // el backend exige 12 caracteres
 
-  function enviar(e: FormEvent) {
+  async function enviar(e: FormEvent) {
     e.preventDefault()
     const nuevos: typeof errores = {}
     if (datos.nombre.trim().length < 3) nuevos.nombre = 'Escribe tu nombre completo (al menos 3 letras).'
     if (!CORREO_VALIDO.test(datos.correo.trim())) nuevos.correo = 'Ingresa un correo válido.'
-    const errorClave = validarContrasena(datos.contrasena)
+    const errorClave = validarContrasena(datos.contrasena, minimo)
     if (errorClave) nuevos.contrasena = errorClave
     if (!datos.confirmacion) nuevos.confirmacion = 'Confirma tu contraseña.'
     else if (datos.confirmacion !== datos.contrasena) nuevos.confirmacion = 'Las contraseñas no coinciden.'
@@ -102,10 +110,11 @@ export function PaginaRegistro() {
     setMensaje(null)
     if (Object.keys(nuevos).length) return
     try {
-      registrar(datos.nombre, datos.correo, datos.contrasena)
-      irA('inicio')
+      const aviso = await registrar(datos.nombre, datos.correo, datos.contrasena)
+      if (aviso) setMensaje({ tipo: 'ok', texto: aviso })
+      else irA('inicio')
     } catch (error) {
-      setMensaje(error instanceof ErrorAuth ? error.message : 'No se pudo crear la cuenta.')
+      setMensaje({ tipo: 'error', texto: error instanceof ErrorAuth ? error.message : 'No se pudo crear la cuenta.' })
     }
   }
 
@@ -115,10 +124,10 @@ export function PaginaRegistro() {
         <CampoTexto etiqueta="Nombre completo" autoComplete="name" value={datos.nombre} onChange={cambiar('nombre')} error={errores.nombre} />
         <CampoTexto etiqueta="Correo electrónico" type="email" autoComplete="email" value={datos.correo} onChange={cambiar('correo')} error={errores.correo} />
         <CampoTexto etiqueta="Contraseña" type="password" autoComplete="new-password" value={datos.contrasena} onChange={cambiar('contrasena')}
-          error={errores.contrasena} ayuda="Mínimo 8 caracteres, con letras y números." />
+          error={errores.contrasena} ayuda={`Mínimo ${minimo} caracteres, con letras y números.`} />
         <CampoTexto etiqueta="Confirmar contraseña" type="password" autoComplete="new-password" value={datos.confirmacion}
           onChange={cambiar('confirmacion')} error={errores.confirmacion} />
-        {mensaje && <Aviso tipo="error">{mensaje}</Aviso>}
+        {mensaje && <Aviso tipo={mensaje.tipo}>{mensaje.texto}</Aviso>}
         <button className="primary-button w-full" type="submit">Crear cuenta</button>
       </form>
       <p className="auth-switch">¿Ya tienes cuenta? <a href="#login">Iniciar sesión</a></p>

@@ -44,8 +44,15 @@ export function iniciarSesion(email: string, password: string): Promise<Token> {
   return api<Token>('/auth/token', { method: 'POST', body: new URLSearchParams({ username: email, password }) });
 }
 
+// El refresh token rota en cada uso y reusarlo revoca toda la sesión (detección de robo, M1).
+// Por eso nunca hay dos renovaciones a la vez: las llamadas simultáneas comparten la misma promesa
+// (p. ej. el doble efecto de React en modo estricto, o dos pestañas del mismo componente).
+let renovacionEnCurso: Promise<Token> | null = null;
+
 export function renovarSesion(): Promise<Token> {
-  return api<Token>('/auth/refresh', { method: 'POST', headers: { 'X-Requested-With': 'qhawai' } });
+  renovacionEnCurso ??= api<Token>('/auth/refresh', { method: 'POST', headers: { 'X-Requested-With': 'qhawai' } })
+    .finally(() => { renovacionEnCurso = null; });
+  return renovacionEnCurso;
 }
 
 export function cerrarSesion(): Promise<void> {

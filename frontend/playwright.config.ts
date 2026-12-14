@@ -10,7 +10,9 @@ export default defineConfig({
   use: { baseURL: 'http://localhost:4173', trace: 'retain-on-failure' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
+    // Modo demo: las E2E no dependen del backend (auth simulada y resultados del notebook).
     command: 'npm run build && npm run preview -- --strictPort',
+    env: { VITE_MODO: 'demo' },
     url: 'http://localhost:4173',
     reuseExistingServer: false,
     timeout: 120_000,

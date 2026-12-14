@@ -1,6 +1,8 @@
 // Único punto de acceso a los datos. Las páginas NUNCA importan resultados.json directamente.
-// Para actualizar el modelo: reemplaza ml-service/models/resultados_modelo.json y ejecuta
-//   .venv/Scripts/python scripts/convertir_resultados.py
+// - resultados.json: evaluación del notebook (métricas, matriz, ROC, predicciones 1993-2025).
+//   Para actualizarlo: .venv/Scripts/python scripts/convertir_resultados.py
+// - En modo API, `incorporarDatosApi` agrega encima lo que viene del backend: estaciones,
+//   predicción del mes, escenarios t+2/t+3 y meses nuevos ya verificados (ver backend/datosApi.ts).
 import datos from './resultados.json'
 import type { Conjunto, Estacion, Mes, Modelo, Prediccion, ResultadosModelo } from './tipos'
 
@@ -27,9 +29,11 @@ function cambiosGuardados(): Record<string, CambiosEstacion> {
   }
 }
 
+let listaEstaciones: Estacion[] = resultados.estaciones
+
 export function estaciones(): Estacion[] {
   const cambios = cambiosGuardados()
-  return resultados.estaciones.map(e => ({ ...e, ...cambios[e.codigo] }))
+  return listaEstaciones.map(e => ({ ...e, ...cambios[e.codigo] }))
 }
 
 export function estacionesActivas(): Estacion[] {
@@ -63,10 +67,36 @@ export function noSuperanPersistencia(conjunto: Conjunto): Modelo[] {
 }
 
 // ── Predicciones (solo del modelo final) ──
-const porClave = new Map(resultados.predicciones.map(p => [`${p.codigo}|${p.mesObjetivo}`, p]))
+let predicciones: Prediccion[] = resultados.predicciones
+const clave = (p: Pick<Prediccion, 'codigo' | 'mesObjetivo'>) => `${p.codigo}|${p.mesObjetivo}`
+let porClave = new Map(predicciones.map(p => [clave(p), p]))
+
+/** Escenario t+2 / t+3: la lluvia de los meses intermedios se supone igual a la climatología. */
+export interface Escenario {
+  codigo: string
+  fechaBase: Mes
+  mesObjetivo: Mes
+  horizonte: 2 | 3
+  probabilidad: number
+}
+let listaEscenarios: Escenario[] = []
+
+export function escenarios(codigo: string): Escenario[] {
+  return listaEscenarios.filter(e => e.codigo === codigo).sort((a, b) => a.horizonte - b.horizonte)
+}
+
+/** Agrega los datos del backend; las predicciones del API reemplazan a las del notebook del mismo mes. */
+export function incorporarDatosApi(datos: { estaciones: Estacion[]; predicciones: Prediccion[]; escenarios: Escenario[] }): void {
+  if (datos.estaciones.length) listaEstaciones = datos.estaciones
+  const mezcla = new Map(predicciones.map(p => [clave(p), p]))
+  for (const p of datos.predicciones) mezcla.set(clave(p), p)
+  predicciones = [...mezcla.values()]
+  porClave = mezcla
+  listaEscenarios = datos.escenarios
+}
 
 export function mesesPronosticados(): Mes[] {
-  return [...new Set(resultados.predicciones.map(p => p.mesObjetivo))].sort()
+  return [...new Set(predicciones.map(p => p.mesObjetivo))].sort()
 }
 
 export function ultimoMesPronosticado(): Mes {
@@ -105,11 +135,13 @@ export interface RegistroMensual {
 export function serie(codigo: string, desde?: Mes, hasta?: Mes): RegistroMensual[] {
   const meses = new Map<Mes, RegistroMensual>()
   const registro = (mes: Mes) => meses.get(mes) ?? meses.set(mes, { mes, spi3: null, sequia: null, probabilidad: null }).get(mes)!
-  for (const p of resultados.predicciones) {
+  for (const p of predicciones) {
     if (p.codigo !== codigo) continue
-    const previo = registro(mesAnterior(p.mesObjetivo))
-    previo.spi3 = p.spi3
-    previo.sequia = p.spi3 <= -1
+    if (p.spi3 !== null) {
+      const previo = registro(mesAnterior(p.mesObjetivo))
+      previo.spi3 = p.spi3
+      previo.sequia = p.spi3 <= -1
+    }
     const objetivo = registro(p.mesObjetivo)
     objetivo.probabilidad = p.probabilidad
     if (p.observado !== null) objetivo.sequia = p.observado
@@ -120,7 +152,7 @@ export function serie(codigo: string, desde?: Mes, hasta?: Mes): RegistroMensual
 }
 
 export function aniosDisponibles(): number[] {
-  const meses = resultados.predicciones.map(p => mesAnterior(p.mesObjetivo)).sort()
+  const meses = predicciones.map(p => mesAnterior(p.mesObjetivo)).sort()
   const desde = Number(meses[0].slice(0, 4))
   const hasta = Number(meses.at(-1)!.slice(0, 4))
   return Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i)

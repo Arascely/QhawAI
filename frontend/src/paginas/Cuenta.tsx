@@ -1,7 +1,8 @@
 // Mi perfil (todos) y Gestión de usuarios (solo administrador).
 import { useState, type FormEvent } from 'react'
 import { esDePago, PLANES, planPorCodigo, precioPlan, type CodigoPlan } from '../auth/planes'
-import { useSesion } from '../auth/SesionContext'
+import { mensajeApi, useSesion } from '../auth/SesionContext'
+import { MODO_API } from '../config'
 import { ErrorAuth, validarContrasena, type Usuario } from '../auth/servicioAuth'
 import { Aviso, CampoTexto, CORREO_VALIDO, Encabezado, iniciales } from '../componentes/Comunes'
 import type { Rol } from '../data/tipos'
@@ -11,20 +12,23 @@ const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-PE', { day: 
 const mensajeDe = (e: unknown) => (e instanceof ErrorAuth ? e.message : 'Ocurrió un error inesperado.')
 
 export function PaginaPerfil() {
-  const { usuario, servicio, refrescar } = useSesion()
+  const { usuario, servicio, actualizarNombre } = useSesion()
   const [nombre, setNombre] = useState(usuario?.nombre ?? '')
   const [claves, setClaves] = useState({ actual: '', nueva: '', confirmacion: '' })
   const [errores, setErrores] = useState<Record<string, string>>({})
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null)
   if (!usuario) return null
 
-  function guardarNombre(e: FormEvent) {
+  async function guardarNombre(e: FormEvent) {
     e.preventDefault()
     if (nombre.trim().length < 3) return setErrores({ nombre: 'Escribe tu nombre completo (al menos 3 letras).' })
     setErrores({})
-    servicio.actualizarUsuario(usuario!.id, { nombre })
-    refrescar()
-    setAviso({ tipo: 'ok', texto: 'Datos actualizados.' })
+    try {
+      await actualizarNombre(nombre)
+      setAviso({ tipo: 'ok', texto: 'Datos actualizados.' })
+    } catch (error) {
+      setAviso({ tipo: 'error', texto: mensajeApi(error, 'No se pudieron guardar los datos.') })
+    }
   }
 
   function cambiarClave(e: FormEvent) {
@@ -57,7 +61,7 @@ export function PaginaPerfil() {
           <span className="role-badge">{ROL[usuario.rol]}</span>
           <p className="mt-3"><strong>Plan {planPorCodigo(usuario.plan).nombre}</strong> · {precioPlan(planPorCodigo(usuario.plan))}</p>
           <p className="muted">{esDePago(usuario.plan) ? 'Incluye el mapa satelital.' : 'El mapa satelital requiere un plan de pago; pídelo al administrador.'}</p>
-          <p className="muted mt-2">Cuenta creada el {fecha(usuario.creadoEl)}</p>
+          {!MODO_API && <p className="muted mt-2">Cuenta creada el {fecha(usuario.creadoEl)}</p>}
         </section>
         <div className="grid gap-5">
           <form className="panel content-panel grid gap-4" onSubmit={guardarNombre} noValidate>
@@ -66,7 +70,8 @@ export function PaginaPerfil() {
             <CampoTexto etiqueta="Correo electrónico" value={usuario.correo} disabled ayuda="El correo no se puede cambiar." />
             <button className="primary-button justify-self-start">Guardar</button>
           </form>
-          <form className="panel content-panel grid gap-4" onSubmit={cambiarClave} noValidate>
+          {/* El backend todavía no expone el cambio de contraseña: en modo API lo hace el administrador. */}
+          {!MODO_API && <form className="panel content-panel grid gap-4" onSubmit={cambiarClave} noValidate>
             <h2>Cambiar contraseña</h2>
             <CampoTexto etiqueta="Contraseña actual" type="password" autoComplete="current-password" value={claves.actual}
               onChange={e => setClaves({ ...claves, actual: e.target.value })} error={errores.actual} />
@@ -75,7 +80,7 @@ export function PaginaPerfil() {
             <CampoTexto etiqueta="Confirmar nueva contraseña" type="password" autoComplete="new-password" value={claves.confirmacion}
               onChange={e => setClaves({ ...claves, confirmacion: e.target.value })} error={errores.confirmacion} />
             <button className="primary-button justify-self-start">Cambiar contraseña</button>
-          </form>
+          </form>}
         </div>
       </div>
     </>

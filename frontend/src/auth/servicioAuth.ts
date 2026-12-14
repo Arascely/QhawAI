@@ -1,4 +1,5 @@
-// Autenticación SIMULADA en el navegador (localStorage). No hay servidor ni servicios externos.
+// Autenticación SIMULADA en el navegador (localStorage), solo para el modo demo (VITE_MODO=demo).
+// En modo API la sesión la maneja el backend (ver auth/SesionContext.tsx).
 // Todo el resto de la app usa solo la interfaz `ServicioAuth`: para pasar al backend real
 // (que ya tiene JWT y roles) basta con escribir otra implementación de esta interfaz.
 
@@ -31,8 +32,8 @@ export interface ServicioAuth {
 
 export class ErrorAuth extends Error {}
 
-/** true mientras se use esta implementación local (sin backend): muestra las cuentas de prueba. */
-export const AUTH_SIMULADA = true
+/** true en modo demo (sin backend): la sesión es local y se muestran las cuentas de prueba. */
+export const AUTH_SIMULADA = import.meta.env.VITE_MODO === 'demo'
 
 interface UsuarioGuardado extends Usuario {
   sal: string
@@ -50,8 +51,8 @@ const nuevaSal = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b 
 const hashContrasena = (sal: string, contrasena: string) => sha256(`${sal}:${contrasena}`)
 
 /** Reglas de contraseña compartidas por registro, perfil y administración. */
-export function validarContrasena(contrasena: string): string | null {
-  if (contrasena.length < 8) return 'La contraseña debe tener al menos 8 caracteres.'
+export function validarContrasena(contrasena: string, minimo = 8): string | null {
+  if (contrasena.length < minimo) return `La contraseña debe tener al menos ${minimo} caracteres.`
   if (!/[A-Za-zÁÉÍÓÚáéíóúñÑ]/.test(contrasena) || !/\d/.test(contrasena)) return 'La contraseña debe combinar letras y números.'
   return null
 }

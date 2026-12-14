@@ -36,8 +36,8 @@ export interface Prediccion {
   probabilidad: number // 0..1
   /** Lo que pasó en t+1: true = hubo sequía; null = todavía no ocurre (pronóstico). */
   observado: boolean | null
-  /** SPI-3 del mes t (el último dato que vio el modelo). */
-  spi3: number
+  /** SPI-3 del mes t (el último dato que vio el modelo); null si el backend no lo envía. */
+  spi3: number | null
   conjunto: Conjunto | 'pronostico'
 }
 
