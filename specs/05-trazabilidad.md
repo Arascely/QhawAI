@@ -118,3 +118,12 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 | SEG-20…28 | `.github/` (workflows, dependabot, CodeQL), `SECURITY.md`, `scripts/verificar_fijado.py` |
 | SEG-30…34 | U `test_firma_mercadopago.py` · A `test_webhooks.py` |
 | SEG-39 | I `test_geografia.py` (hash incorrecto → aborta) |
+
+## Frontend con resultados reales y mapa satelital (2026-12-13)
+
+| Requisito | Componente | Pruebas |
+|---|---|---|
+| Resultados del modelo final en la app (ADR-30) | `scripts/convertir_resultados.py`, `frontend/src/data/fuente.ts` | Validaciones del script (estaciones, S-13, ROC-AUC) · E `app.spec.ts` (Predicción, Modelos, Históricos) |
+| Mapa satelital solo en planes de pago, OSM para todos (ADR-31) | `frontend/src/componentes/MapaEstaciones.tsx`, `frontend/src/auth/planes.ts` | E `mapa: plan Gratis…`, `mapa: plan de pago…` |
+| Estaciones coloreadas por probabilidad y límites del INEI | `MapaEstaciones.tsx`, `scripts/generar_mapa_ayacucho.py` | E `administrador: … colorea las 12 estaciones por probabilidad` |
+| Plan por usuario (gestión y perfil) | `servicioAuth.ts`, `paginas/Cuenta.tsx` | E `Gestión de usuarios…`, `menú de usuario…` |

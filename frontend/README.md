@@ -3,24 +3,26 @@
 **Qhawai** (quechua: «observar, vigilar») — Monitoreo de sequía · Ayacucho. UNSCH · IS-484 · 2026-II.
 React 19 + Vite 8 + TypeScript + Tailwind CSS 4. Tipografías: **Outfit** (títulos, `font-heading font-extrabold`) e **Inter** (texto).
 
-> Estado: **datos de demostración** y **autenticación simulada** en el navegador (sin servidor).
+> Estado: **resultados reales del modelo final** (árbol de decisión, `ml-service/models/resultados_modelo.json`)
+> y **autenticación simulada** en el navegador (sin servidor). El backend todavía no está conectado.
 
 ```bash
 cd frontend
 npm install
 npm run dev      # http://localhost:5173
 npm run build    # tsc + build de producción
-npm run e2e      # Playwright (usa el build en http://localhost:4173)
+npm run e2e      # Playwright (usa el build en http://localhost:4173; bloquea las teselas del mapa)
 ```
 
 ## Usuarios de prueba
 
-| Rol | Correo | Contraseña | Ve |
-|---|---|---|---|
-| Administrador | `admin@qhawai.pe` | `Admin2026` | Todo, incluida Gestión de usuarios y edición de estaciones |
-| Usuario | `usuario@qhawai.pe` | `Usuario2026` | Inicio, Predicción, Estaciones, Datos históricos y Mi perfil |
+| Rol | Plan | Correo | Contraseña | Ve |
+|---|---|---|---|---|
+| Administrador | Empresa | `admin@qhawai.pe` | `Admin2026` | Todo, incluida Gestión de usuarios y edición de estaciones |
+| Usuario | Gratis | `usuario@qhawai.pe` | `Usuario2026` | Inicio, Predicción, Estaciones, Datos históricos y Mi perfil; mapa solo con OpenStreetMap |
+| Usuario | Agricultor Básico | `agricultor@qhawai.pe` | `Agricultor2026` | Lo mismo que Usuario, con el mapa satelital |
 
-Las cuentas nuevas (registro) son de rol Usuario. Usuarios, sesiones y cambios de estaciones se
+Las cuentas nuevas (registro) son de rol Usuario y plan Gratis; el administrador cambia el plan en Gestión de usuarios. Usuarios, sesiones y cambios de estaciones se
 guardan en el `localStorage` del navegador; las contraseñas, como SHA-256 con sal (nunca en texto).
 Para empezar de cero: borra los datos del sitio en el navegador.
 
@@ -28,42 +30,41 @@ Para empezar de cero: borra los datos del sitio en el navegador.
 
 | Ruta | Rol |
 |---|---|
-| `src/data/tipos.ts` | **Forma de los datos** (estaciones, series, modelos, predicciones) |
-| `src/data/mock.ts` | **Único archivo de datos** (demostración) + usuarios de prueba |
+| `src/data/resultados.json` | **Resultados del modelo** (generado; no se edita a mano) |
+| `src/data/tipos.ts` | Forma de los datos (estaciones, modelos, predicciones) |
 | `src/data/fuente.ts` | Único punto de lectura de datos para las páginas |
+| `src/data/ayacucho-limites.json` | Límites del INEI (departamento + 11 provincias, GeoJSON simplificado) |
 | `src/auth/servicioAuth.ts` | Autenticación simulada detrás de la interfaz `ServicioAuth` |
+| `src/auth/planes.ts`, `src/auth/usuariosPrueba.ts` | Planes (espejo de `db/seed/planes.json`) y cuentas de prueba |
 | `src/auth/SesionContext.tsx`, `src/rutas.ts`, `src/App.tsx` | Sesión, permisos por rol y rutas protegidas (`#hash`) |
+| `src/componentes/MapaEstaciones.tsx` | Mapa Leaflet: satélite Esri (planes de pago) / OpenStreetMap, límites y estaciones |
 | `src/componentes/` | Layout (barra lateral, encabezado, menú de usuario), piezas comunes y gráfico de series |
 | `src/paginas/` | Acceso (login/registro), Consulta (Inicio, Predicción, Estaciones, Históricos), Proyecto (Modelos, Acerca), Cuenta (Perfil, Usuarios) |
 | `src/backend/` | Cliente de la API real del backend (aún no se usa) |
 | `recursos/QhawAILogo.png` | Logo original; `public/qhawai-logo.png` y `public/favicon.png` son versiones optimizadas |
 
-## Cómo poner los resultados reales del modelo
+## Actualizar los resultados del modelo
 
-El modelo se sigue mejorando; las páginas no dependen de cómo se calcule, solo de esta forma de datos
-(ver `src/data/tipos.ts`):
+1. Exporta el JSON desde el notebook y guárdalo como `ml-service/models/resultados_modelo.json`
+   (misma forma que el actual: `modelo_final`, `umbral`, `metricas`, `matriz_confusion_prueba`,
+   `predicciones`, `pronostico_ene2026`…).
+2. Desde la raíz del repo: `.venv/Scripts/python scripts/convertir_resultados.py`.
+   El script verifica que las estaciones coincidan con `db/seed/estaciones.csv`, que `clase_real`
+   sea la sequía de t+1 (supuesto S-13) y que el ROC-AUC recalculado coincida con el del notebook;
+   luego escribe `src/data/resultados.json` con su SHA-256 de origen.
+3. `npm run build` y `npm run e2e`.
 
-```jsonc
-{
-  "esDemo": false,
-  "generadoEl": "2026-12-20",
-  "periodo": { "desde": "1993-01", "hasta": "2025-12" },
-  "umbralMedio": 0.25,                       // inicio del nivel "medio" del semáforo
-  "estaciones": [{ "codigo": "000736", "nombre": "Puquio", "provincia": "Lucanas", "distrito": "Puquio",
-                   "lat": -14.70, "lon": -74.13, "altitud": 3213, "activa": true }],
-  "modelos": [{ "id": "logistica", "nombre": "Regresión logística", "tipo": "principal", "descripcion": "…",
-                "umbral": 0.38, "metricas": { "rocAuc": 0.91, "exactitudBalanceada": 0.82, "f1": 0.63 },
-                "metricasReales": ["rocAuc", "exactitudBalanceada", "f1"],
-                "matriz": [440, 43, 28, 63], "roc": [[0, 0], [0.1, 0.72], [1, 1]] }],
-  "series": [{ "codigo": "000736", "mes": "2020-01", "lluvia": 152.3, "spi3": -0.42 }],
-  "predicciones": [{ "codigo": "000736", "modelo": "logistica", "mesObjetivo": "2020-02",
-                     "probabilidad": 0.31, "observado": false }]
-}
-```
+La app muestra solo lo que trae el JSON: los modelos de `metricas` (hoy logística, árbol y Random
+Forest + persistencia y clase mayoritaria) y las predicciones del modelo final. Si un modelo no
+supera a la persistencia en F1, la página Modelos lo dice.
 
-1. Exporta ese JSON desde el notebook (por ejemplo `json.dump(resultados, f, ensure_ascii=False)`).
-2. Guárdalo como `src/data/resultados.json`.
-3. En `src/data/fuente.ts` cambia la primera importación por `import resultados from './resultados.json'`.
+## Mapa
 
-Con `esDemo: false` desaparece la etiqueta «Datos de demostración». Cada `modelo.tipo` es
-`linea_base`, `principal` o `extension`; las métricas que no estén en `metricasReales` se marcan con *.
+- Capa base **Satélite** (Esri World Imagery) por defecto en los planes de pago; **Mapa**
+  (OpenStreetMap) para todos. En Gratis el botón «Satélite» aparece bloqueado.
+- Encima: límites del INEI (borde blanco, relleno casi transparente) y las estaciones coloreadas
+  por probabilidad (bajo < 25 %, medio hasta el umbral del modelo, alto ≥ umbral, gris = sin pronóstico).
+- Las teselas se piden a servidores externos (Esri y OpenStreetMap): el navegador del usuario les
+  envía su IP. Para producción con cobro, Esri exige una cuenta ArcGIS: pon la URL con tu API key en
+  `VITE_TESELAS_SATELITE` (archivo `frontend/.env.local`, fuera de git).
+- Para regenerar los límites: `.venv/Scripts/python scripts/generar_mapa_ayacucho.py` (ver `db/geo/README.md`).

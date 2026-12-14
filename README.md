@@ -34,7 +34,7 @@ Cada servicio sigue **arquitectura hexagonal**: `dominio/` → `aplicacion/` (ca
 | `ml-service/` | Inferencia (`qhawai_ml`): verifica SHA-256 antes de `joblib.load`; modelos de ejemplo en `models/` |
 | `shared/qhawai_features/` | Agregación diaria→mensual, SPI-3/6 y features, **compartido con el notebook** |
 | `db/` | Alembic (`migraciones/`), seed (`seed/`), carga de límites INEI (`geo/`) |
-| `frontend/` | React + Vite + TypeScript + Leaflet (esqueleto) + Playwright |
+| `frontend/` | React + Vite + TypeScript + Leaflet + Playwright; muestra los resultados del modelo final (ver `frontend/README.md`) |
 | `tests-load/` | k6 (carga y estrés) · `tests-e2e/` notas de E2E |
 | `.github/` | CI (lint, pruebas, build, trivy, gitleaks), CodeQL, Dependabot, carga bajo demanda |
 

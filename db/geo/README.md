@@ -10,11 +10,11 @@ provincia). Sirve solo para desarrollo y se marca `provisional = true` en `fuent
 SHA-256 en `fuentes.sha256`). El mapa liviano de la web se regenera con:
 
 ```bash
-.venv/Scripts/python scripts/generar_mapa_ayacucho.py   # → frontend/src/data/mapa-ayacucho.json
+.venv/Scripts/python scripts/generar_mapa_ayacucho.py   # → frontend/src/data/ayacucho-limites.json
 ```
 
-El script verifica los hashes, une los distritos en las 11 provincias, recorta los departamentos
-vecinos y simplifica los trazos (~14 KB). Las estaciones salen de `db/seed/estaciones.csv`.
+El script verifica los hashes, une los distritos en las 11 provincias y
+escribe un GeoJSON WGS84 simplificado (~17 KB) que el mapa Leaflet dibuja sobre las teselas.
 `Lim_provincial.geojson` (si está) es una copia del distrital y no se usa.
 
 ## Cargar los límites oficiales (INEI vía GEO GPS Perú)

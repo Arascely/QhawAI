@@ -170,6 +170,30 @@ frontend usan rutas que no chocan con la API (`/suscribirse`, `/panel`). En prod
 El límite por usuario se obtiene del claim `plan` del JWT y del catálogo de planes (leído una vez
 por proceso), no de una consulta por solicitud. Las API keys tienen además una cuota diaria.
 
+## ADR-30 El frontend muestra los resultados precalculados del notebook — Aceptada (2026-12-13)
+- **Contexto:** el modelo oficial (árbol de decisión, umbral 0,55) se entregó como
+  `ml-service/models/resultados_modelo.json` + `modelo_sequia.joblib`. El backend aún no se conecta
+  y el `.joblib` usa variables que `shared/qhawai_features` no calcula.
+- **Decisión:** `scripts/convertir_resultados.py` verifica el JSON (estaciones = seed, S-13,
+  ROC-AUC recalculado = notebook) y genera `frontend/src/data/resultados.json`, que se versiona con el
+  SHA-256 de su origen. Se elimina `mock.ts`. **Lo que no tiene resultados no aparece en la app**:
+  3 modelos (logística, árbol, Random Forest) + 2 referencias; sin MLP ni precipitación mensual.
+  Solo el modelo final tiene predicciones mes a mes, así que la ROC y la matriz son solo suyas.
+- **Consecuencia:** cambiar de modelo = reemplazar el JSON y volver a correr el script. El ml-service
+  sigue con los modelos de ejemplo hasta tener las definiciones de las 6 variables nuevas.
+
+## ADR-31 Mapa Leaflet con teselas externas; satélite solo para planes de pago — Aceptada (2026-12-13)
+- **Decisión:** el mapa SVG se reemplaza por Leaflet (`react-leaflet` 5, `leaflet` 1.9.4). Capa base
+  Esri World Imagery (por defecto en Agricultor Básico, Agricultor Pro y Empresa) u OpenStreetMap
+  (todos). Encima, el GeoJSON del INEI (`frontend/src/data/ayacucho-limites.json`, generado por
+  `scripts/generar_mapa_ayacucho.py`) con borde blanco y relleno al 5 %, y las estaciones coloreadas
+  por el nivel de probabilidad. Atribución de Esri y de OpenStreetMap siempre visible.
+- **Consecuencias:** (1) el navegador pide teselas a Esri/OSM (servicio externo; ven la IP del
+  usuario); (2) las pruebas E2E bloquean esas teselas para no depender de internet; (3) licencia: el
+  uso comercial de Esri requiere cuenta ArcGIS (S-14); la URL es configurable con `VITE_TESELAS_SATELITE`.
+  El plan del usuario vive por ahora en la auth simulada (`frontend/src/auth/planes.ts`, espejo de
+  `db/seed/planes.json`).
+
 ---
 
 ## Supuestos y preguntas abiertas
@@ -186,8 +210,10 @@ por proceso), no de una consulta por solicitud. Las API keys tienen además una 
 | S-8 | `mes_sin` / `mes_cos`: mes de t o de t+1 | ⏳ **Configurable** en el JSON del modelo (`"mes_ciclico"`: `"t"` o `"t+1"`); fórmula `2π·mes/12`; por defecto `t`. |
 | S-9 | Regla de completitud mensual | ⏳ **Configurable** (`MIN_FRACCION_DIAS_VALIDOS`, `MODO_AGREGACION`); por defecto ≥ 90 % de días válidos y **escalar** al mes completo. |
 | S-10 | Lista oficial de las 12 estaciones | ✅ **Resuelto (2026-12-13):** códigos, nombres, distrito, latitud, longitud y altitud tomados de los metadatos SENAMHI (Exp. 2026-0016209; columnas `LON`/`LAT` en grados-minutos-segundos → decimal). Todas caen en su distrito según los límites del INEI. |
-| S-11 | Versión de scikit-learn del entrenamiento | ⏳ Fijada en `SKLEARN_VERSION=1.9.1` (última 1.x estable) y en `ml-service/pyproject.toml`; el ml-service rechaza (422 `sklearn-incompatible`) un modelo cuyo JSON declare otra versión. |
+| S-11 | Versión de scikit-learn del entrenamiento | ⚠️ Fijada en `SKLEARN_VERSION=1.9.1` y en `ml-service/pyproject.toml`; el ml-service rechaza (422 `sklearn-incompatible`) un modelo cuyo JSON declare otra versión. **El modelo oficial se entrenó con 1.6.1** (Colab): para servirlo hay que reentrenarlo con 1.9.1 o fijar 1.6.1 en el ml-service. |
 | S-12 | `-888` en la precipitación: ¿nulo o 0 (traza)? | ✅ **Confirmado (2026-12-13): `-888` = traza = 0.** Igual que `ml-service/entrenamiento/QhawAI_model.py`; cuadra con los 4 295 meses válidos. `VALOR_888=cero` por defecto (sigue siendo configurable). `MODO_AGREGACION` sigue en `escalar` por defecto (el script usa `sumar`; ver S-9). |
+| S-13 | `anio`/`mes` de `predicciones` en `resultados_modelo.json` | ✅ **Verificado:** es el mes **t**; `spi3` es el SPI-3 de t y `clase_real` la sequía de **t+1** (coincide en todas las filas con SPI-3 de t+1 ≤ −1). En `pronostico_ene2026`, `anio`/`mes` ya es el mes objetivo. `scripts/convertir_resultados.py` lo comprueba en cada conversión. |
+| S-14 | Licencia de las teselas satelitales de Esri para un plan de pago | ⏳ Para el prototipo académico se usa el servicio público con atribución. Antes de cobrar en producción: cuenta ArcGIS Location Platform (API key) o un proveedor con licencia comercial; la URL se cambia en `VITE_TESELAS_SATELITE`. |
 | D-1 | ¿Qué modelo va en la ranura `estandar` (árbol o MLP) y cuál en `mejor` (regresión logística)? ¿Se aprueba un contenedor por ranura (ADR-14)? | ⏳ Supuesto: árbol en `estandar`, LR en `mejor`, dos contenedores. |
 | D-2 | ¿Basta con que el visitante vea **provincias + grilla** con el modelo estándar (y probabilidades numéricas por estación)? | ⏳ Supuesto: sí. |
 | D-3 | ¿Básico y Pro incluyen el historial completo **de sus zonas**? | ⏳ Supuesto: sí. |

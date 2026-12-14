@@ -1,6 +1,6 @@
 # PROGRESO — QhawAI
 
-Última actualización: 2026-12-06 · Rama de trabajo: `feat/implementacion-base` (sin remoto todavía)
+Última actualización: 2026-12-13 · Rama de trabajo: `feat/implementacion-base` (sin remoto todavía)
 
 ## Bloques
 
@@ -16,12 +16,13 @@
 | 7 | GitHub Actions + k6 | ✅ |
 | 8 | Frontend esqueleto + Playwright | ✅ |
 | 9 | Base visual del frontend (diseño Figma integrado) | ✅ (datos de demostración) |
-| 10 | Frontend «Qhawai»: login simulado, roles, 8 páginas, datos en un solo archivo | ✅ (demostración) |
+| 10 | Frontend «Qhawai»: login simulado, roles, 8 páginas, datos en un solo archivo | ✅ |
+| 11 | Modelo oficial en la app + mapa Leaflet (satélite por plan) + planes por usuario | ✅ (resultados reales; backend sin conectar) |
 
 ## Siguiente paso exacto
 
-**Conectar el nuevo frontend a la API** (sección por sección, quitando los datos de demostración
-de `frontend/src/App.tsx`):
+**Conectar el frontend a la API** cuando el equipo lo pida (hoy lee `frontend/src/data/resultados.json`
+y usa auth simulada). Antes: servir el modelo oficial en el ml-service (ver pendientes). Sección por sección:
 
 | Sección | Endpoint existente | Falta en el backend |
 |---|---|---|
@@ -84,8 +85,26 @@ Pendientes anteriores (siguen vigentes):
   riesgo y confianza, login/registro, planes con pago simulado, panel owner) y 2 pruebas
   Playwright (API simulada).
 
+- **Bloque 11 (2026-12-13):**
+  - Resultados oficiales del modelo (árbol de decisión, umbral 0,55) en la app vía
+    `scripts/convertir_resultados.py` → `frontend/src/data/resultados.json` (ADR-30, S-13). Se
+    eliminó `mock.ts` y la etiqueta «Datos de demostración».
+  - Decisión del equipo: **3 modelos + 2 referencias** (logística, árbol, Random Forest; persistencia
+    y clase mayoritaria). Lo que no tiene resultados no aparece (sin MLP, sin precipitación mensual).
+  - Modelos: selector de conjunto (entrenamiento / validación / prueba), nota honesta automática
+    (hoy: la logística no supera a persistencia en F1 de prueba, 0,593 frente a 0,612), ROC y matriz
+    del modelo final. Predicción: solo el modelo final; Puquio, Paucaray y Huancasancos quedan
+    «sin pronóstico» en enero 2026 (falta dato válido de diciembre 2025).
+  - Mapa Leaflet (ADR-31): Esri World Imagery por defecto en planes de pago, OpenStreetMap para
+    todos, límites del INEI (`ayacucho-limites.json`), estaciones coloreadas por probabilidad y
+    atribución de Esri/OSM.
+  - Planes en la auth simulada (`auth/planes.ts`); cuenta nueva `agricultor@qhawai.pe` /
+    `Agricultor2026` (Agricultor Básico); plan editable en Gestión de usuarios y visible en Mi perfil.
+  - Corregida una carrera en el portero de rutas (`App.tsx`): tras cerrar sesión, una ruta privada
+    podía quedarse en la URL mostrando el login.
+
 **Pruebas en esta máquina:** shared 52 ✔ (99 %), ml-service 36 ✔ (96 %), backend 206 ✔ (80 %),
-frontend 2 E2E ✔. Se omiten 19 de integración por falta de Docker.
+frontend 14 E2E ✔ (repetidas 4 veces, 56/56). Se omiten 19 de integración por falta de Docker.
 
 ## Pendiente / limitaciones conocidas
 
@@ -112,14 +131,19 @@ frontend 2 E2E ✔. Se omiten 19 de integración por falta de Docker.
   y el valor por defecto es `escalar`.
 - **S-7:** el método SPI del notebook no está confirmado (por defecto gamma MLE `floc=0`);
   `test_coincide_con_notebook` está en `skip` hasta recibir valores de referencia.
-- **S-8, S-11:** mes cíclico (`t` por defecto, configurable en el JSON) y versión de scikit-learn
-  (`1.9.1`; el modelo real debe guardarse con esa versión o cambiarla en `ml-service/pyproject.toml`
-  y en `SKLEARN_VERSION`).
+- **S-8, S-11:** mes cíclico (`t` por defecto, configurable en el JSON) y versión de scikit-learn:
+  el ml-service exige `1.9.1`, pero **el modelo oficial se entrenó con 1.6.1**.
+- **Modelo oficial en el ml-service (pendiente):** `modelo_sequia.joblib` usa 17 variables; 6 no
+  existen en `shared/qhawai_features` (`spi3_l1`, `dspi3`, `anom2`, `clim_t1`, `peso_t1`,
+  `spi3_reg`) y faltan sus definiciones (notebook). Tampoco tiene el `.json` de metadatos.
+- **S-14:** licencia comercial de las teselas de Esri antes de cobrar (hoy, servicio público con
+  atribución; URL configurable con `VITE_TESELAS_SATELITE`).
 - **S-10 ✅ resuelto (2026-12-13):** coordenadas y altitudes exactas de los metadatos SENAMHI.
 - **D-9 (parcial):** los límites del INEI ya dibujan el mapa del frontend
-  (`scripts/generar_mapa_ayacucho.py` → `frontend/src/data/mapa-ayacucho.json`); en PostGIS la
+  (`scripts/generar_mapa_ayacucho.py` → `frontend/src/data/ayacucho-limites.json`); en PostGIS la
   geografía sigue siendo provisional (Voronoi) hasta cargarlos con `cargar_limites.sh`.
 - Los **modelos de ejemplo** se entrenaron con lluvia sintética: no predicen sequía real.
 
 ### Datos locales
-- `Modelo/` (script + Excel SENAMHI del equipo) está en `.gitignore` para no subir datos crudos.
+- El Excel SENAMHI (`ml-service/entrenamiento/datos/`), los límites del INEI (`db/geo/fuentes/`) y el
+  modelo oficial (`ml-service/models/modelo_sequia.joblib`, `resultados_modelo.json`) están fuera de git.
