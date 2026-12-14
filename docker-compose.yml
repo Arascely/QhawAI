@@ -148,7 +148,10 @@ services:
       MODELO_SHA256: ${MODELO_ESTANDAR_SHA256}
       MODELO_METADATOS_SHA256: ${MODELO_ESTANDAR_METADATOS_SHA256}
     volumes:
-      - ./ml-service/models:/modelos:ro
+      # Escritura: «Reentrenar» (POST /model/train) guarda aquí {version}.pkl/.json (ADR-33).
+      # Nunca sobrescribe una versión y solo carga archivos cuyo SHA-256 registró el owner.
+      # En Linux, la carpeta del host debe ser escribible por el UID 10001 del contenedor.
+      - ./ml-service/models:/modelos
     read_only: true
     tmpfs: ["/tmp"]
     restart: unless-stopped
