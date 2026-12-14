@@ -3,8 +3,9 @@
 Reglas:
 - Los días se cuentan contra el **calendario**, no contra las filas: un día ausente es un faltante.
 - Si `dias_validos / dias_en_mes < min_fraccion` el mes es nulo.
-- Modo `escalar` (por defecto): total = suma_validos × dias_en_mes / dias_validos.
-  Modo `sumar`: total = suma de los días válidos, sin imputación.
+- Modo `sumar` (por defecto, regla del notebook y de Power BI; S-9 resuelto): total = suma de los
+  días válidos, sin imputación, redondeada a 1 decimal.
+  Modo `escalar`: total = suma_validos × dias_en_mes / dias_validos.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ class ModoAgregacion(StrEnum):
 @dataclass(frozen=True, slots=True)
 class ConfigAgregacion:
     min_fraccion_dias_validos: float = 0.9
-    modo: ModoAgregacion = ModoAgregacion.ESCALAR
+    modo: ModoAgregacion = ModoAgregacion.SUMAR
 
     def __post_init__(self) -> None:
         if not 0 < self.min_fraccion_dias_validos <= 1:
@@ -79,7 +80,7 @@ def agregar_mes(
     total = float(sum(validos))
     if config.modo is ModoAgregacion.ESCALAR:
         total = total * dias_en_mes / dias_validos
-    return ValorMensual(mes, round(total, 2), dias_validos, dias_en_mes)
+    return ValorMensual(mes, round(total, 1), dias_validos, dias_en_mes)
 
 
 def agregar_serie(

@@ -45,16 +45,17 @@ def test_cuenta_dias_del_calendario_no_filas():
     assert r.es_nulo and r.dias_validos == 26
 
 
-def test_modo_escalar_por_defecto():
+def test_modo_escalar():
     """28 de 30 días válidos (93 %) con 1 mm → 28 × 30/28 = 30 mm."""
     dias = _dias(Mes(2023, 4), 1.0, faltantes={29, 30})
-    assert agregar_mes(Mes(2023, 4), dias, ConfigAgregacion()).precipitacion_mm == 30.0
+    config = ConfigAgregacion(modo=ModoAgregacion.ESCALAR)
+    assert agregar_mes(Mes(2023, 4), dias, config).precipitacion_mm == 30.0
 
 
-def test_modo_sumar():
+def test_modo_sumar_por_defecto():
+    """Regla del notebook (S-9): se suman los días válidos, sin imputar los faltantes."""
     dias = _dias(Mes(2023, 4), 1.0, faltantes={29, 30})
-    config = ConfigAgregacion(modo=ModoAgregacion.SUMAR)
-    assert agregar_mes(Mes(2023, 4), dias, config).precipitacion_mm == 28.0
+    assert agregar_mes(Mes(2023, 4), dias, ConfigAgregacion()).precipitacion_mm == 28.0
 
 
 def test_umbral_configurable():
