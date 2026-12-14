@@ -36,9 +36,10 @@ export default function App() {
   const publica = ruta === 'login' || ruta === 'registro'
   // Redirecciones: sin sesión → login; con sesión en login/registro → inicio; sin permiso → inicio.
   const destino = !usuario ? (publica ? null : 'login') : publica || !puedeVer(usuario.rol, ruta) ? 'inicio' : null
+  // Depende también de `ruta`: si la ruta cambia y el destino sigue siendo el mismo, hay que redirigir otra vez.
   useEffect(() => {
     if (destino) irA(destino)
-  }, [destino])
+  }, [destino, ruta])
 
   const pagina = paginaPorId(ruta)
   useEffect(() => {
