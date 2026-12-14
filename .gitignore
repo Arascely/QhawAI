@@ -1,27 +1,36 @@
-# Entornos y secretos
+# ── Secretos y credenciales: nunca se suben ──────────────────────────
 .env
 .env.*
 !.env.example
-.venv/
-venv/
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+secrets/
+.npmrc
+.pypirc
 
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.ruff_cache/
-.coverage
-coverage.xml
-htmlcov/
-build/
-dist/
+# ── Herramientas de IA y configuración personal ──────────────────────
+skills/
+.claude/
+CLAUDE.local.md
 
-# Node / frontend
-node_modules/
-frontend/dist/
-frontend/test-results/
-frontend/playwright-report/
+# ── Datos crudos o personales ────────────────────────────────────────
+# SENAMHI (Exp. 2026-0016209): se entregan al equipo, no se publican
+ml-service/entrenamiento/datos/*
+!ml-service/entrenamiento/datos/.gitkeep
+*.xlsx
+*.xls
+lluvia_mensual*.csv
+# Respaldos de la base de datos (pueden tener usuarios y pagos)
+*.dump
+*.sql.gz
+backups/
+pgdata/
 
 # Datos geográficos oficiales (se descargan aparte, ver db/geo/README.md)
 db/geo/fuentes/*
@@ -33,12 +42,40 @@ ml-service/models/*
 !ml-service/models/ejemplo-*.json
 !ml-service/models/README.md
 
-# Editor / SO
+# ── Python ───────────────────────────────────────────────────────────
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.ipynb_checkpoints/
+build/
+dist/
+
+# ── Node / frontend ──────────────────────────────────────────────────
+node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/playwright/.cache/
+npm-debug.log*
+
+# ── Registros, editor y sistema operativo ────────────────────────────
+*.log
 .vscode/
 .idea/
+*.swp
 .DS_Store
 Thumbs.db
-
-# Datos crudos de SENAMHI para entrenar: nunca se suben a git
-ml-service/entrenamiento/datos/*
-!ml-service/entrenamiento/datos/.gitkeep
+desktop.ini
