@@ -19,7 +19,13 @@ Cada versión son dos archivos: `{version}.pkl` (Pipeline scikit-learn guardado 
 - Modelo final: **árbol de decisión**, umbral 0,55, 17 variables. Entrenado con scikit-learn **1.6.1**
   (leído del pickle con `pickletools`, sin ejecutarlo).
 - `resultados_modelo.json` alimenta el frontend mediante `scripts/convertir_resultados.py`.
-- `modelo_sequia.joblib` **todavía no lo carga el ml-service**: (1) no tiene el `.json` de metadatos
-  que exige `metadatos.py`; (2) usa variables que no existen en `shared/qhawai_features`
-  (`spi3_l1`, `dspi3`, `anom2`, `clim_t1`, `peso_t1`, `spi3_reg`), cuya definición falta en el repo;
-  (3) el ml-service exige scikit-learn 1.9.1 (S-11).
+- `modelo_sequia.joblib` no lo carga el ml-service (scikit-learn 1.6.1); queda como referencia.
+
+## v1 y versiones siguientes (fuera de git)
+
+- `spi_params.json`: parámetros gamma del notebook (ajuste 1993-2014). Se importan con
+  `qhawai importar-parametros-spi` y **no se reajustan** (ADR-32).
+- `v1.pkl` + `v1.json`: el modelo del notebook reentrenado con scikit-learn 1.9.1 por
+  `scripts/entrenar_v1.py` (comprueba F1 0,6355 y ROC-AUC 0,9049 en prueba). El script imprime los SHA-256.
+- `v2`, `v3`…: los escribe el ml-service al pulsar **Reentrenar** (`POST /model/train`); nunca
+  sobrescribe una versión existente. El JSON guarda métricas, división y umbral elegido.

@@ -194,6 +194,38 @@ por proceso), no de una consulta por solicitud. Las API keys tienen además una 
   El plan del usuario vive por ahora en la auth simulada (`frontend/src/auth/planes.ts`, espejo de
   `db/seed/planes.json`).
 
+## ADR-32 Ciclo mensual con parámetros SPI fijos — Aceptada (2026-12-14)
+- **Decisión:** cada mes el admin sube el CSV diario del SENAMHI (una estación, un mes; la primera
+  línea da código y periodo). Se agrega con la regla del notebook (≥ 90 % de días, suma; S-9) y se
+  guarda con `origen=carga`. El SPI-3/6 usa los parámetros gamma de `spi_params.json` (ajuste
+  1993-2014 del notebook) y **nunca se reajusta**: así un mes nuevo no cambia el SPI de los anteriores
+  ni las variables del modelo. Antes de predecir se verifican las predicciones cuyo mes objetivo ya
+  tiene SPI-3 real (acierto/fallo).
+- **Consecuencias:** sin parámetros importados la carga se rechaza (`sin-parametros-spi`). Las 17
+  variables viven en `shared/qhawai_features/variables_modelo.py` (una sola definición para
+  entrenamiento y predicción, con test de paridad contra el notebook).
+
+## ADR-33 El ml-service entrena versiones nuevas — Aceptada (2026-12-14)
+- **Decisión:** `POST /model/train` (token interno) recibe las filas, repite el procedimiento del
+  notebook (entrenamiento 1993-2014 + meses ≥ 2026, selección en 2015-2019, prueba 2020-2025 intacta)
+  y escribe `{version}.pkl` + `.json` sin sobrescribir versiones existentes. El backend registra los
+  SHA-256 y activa la versión solo si su F1 en prueba no es menor que el del modelo activo.
+- **Consecuencias:** el volumen de modelos deja de ser de solo lectura para el ml-service. v1 se
+  generó así con scikit-learn 1.9.1 (resuelve S-11).
+
+## ADR-34 Horizontes: t+1 es pronóstico, t+2 y t+3 son escenarios — Aceptada (2026-12-14)
+- **Decisión:** la tabla `prediccion` añade `horizonte` (1-3) y `es_escenario`. Solo t+1 usa datos
+  reales; t+2 y t+3 rellenan la lluvia futura con la climatología (≤ 2014) y se muestran como
+  «escenario», nunca como pronóstico. Las alertas y el desempeño usan solo t+1.
+
+## ADR-35 Frontend en dos modos — Aceptada (2026-12-14)
+- **Decisión:** `VITE_MODO=api` (por defecto) usa el backend (JWT en memoria, refresh en cookie
+  `HttpOnly`); `VITE_MODO=demo` conserva la auth simulada y `resultados.json` (lo usa Playwright).
+  La evaluación del notebook (métricas, matriz, ROC) sigue en `resultados.json`; los datos
+  operativos (estaciones, predicciones, escenarios, desempeño) vienen de la API.
+- **Consecuencias:** en modo API todavía no hay gestión de usuarios ni cambio de contraseña (faltan
+  endpoints) y las ediciones de estaciones quedan en el navegador.
+
 ---
 
 ## Supuestos y preguntas abiertas
@@ -208,9 +240,9 @@ por proceso), no de una consulta por solicitud. Las API keys tienen además una 
 | S-6 | Periodo de calibración SPI | ✅ 1993–2014, parámetros persistidos. |
 | S-7 | Método exacto de SPI del notebook | ⏳ **Implementado por defecto:** `CalculadorSPIGammaMLE` (`scipy.stats.gamma.fit`, MLE, `floc=0`) + probabilidad de ceros, calibrado solo con 1993–2014, detrás de la interfaz `CalculadorSPI` (`shared/qhawai_features/spi.py`). Test de referencia del notebook en `skip` hasta recibir valores. |
 | S-8 | `mes_sin` / `mes_cos`: mes de t o de t+1 | ⏳ **Configurable** en el JSON del modelo (`"mes_ciclico"`: `"t"` o `"t+1"`); fórmula `2π·mes/12`; por defecto `t`. |
-| S-9 | Regla de completitud mensual | ⏳ **Configurable** (`MIN_FRACCION_DIAS_VALIDOS`, `MODO_AGREGACION`); por defecto ≥ 90 % de días válidos y **escalar** al mes completo. |
+| S-9 | Regla de completitud mensual | ✅ **Resuelto (2026-12-14):** ≥ 90 % de días válidos y **suma** de los días válidos, redondeada a 1 decimal (como el notebook; 4 295 meses). `MODO_AGREGACION=sumar` por defecto (sigue configurable). |
 | S-10 | Lista oficial de las 12 estaciones | ✅ **Resuelto (2026-12-13):** códigos, nombres, distrito, latitud, longitud y altitud tomados de los metadatos SENAMHI (Exp. 2026-0016209; columnas `LON`/`LAT` en grados-minutos-segundos → decimal). Todas caen en su distrito según los límites del INEI. |
-| S-11 | Versión de scikit-learn del entrenamiento | ⚠️ Fijada en `SKLEARN_VERSION=1.9.1` y en `ml-service/pyproject.toml`; el ml-service rechaza (422 `sklearn-incompatible`) un modelo cuyo JSON declare otra versión. **El modelo oficial se entrenó con 1.6.1** (Colab): para servirlo hay que reentrenarlo con 1.9.1 o fijar 1.6.1 en el ml-service. |
+| S-11 | Versión de scikit-learn del entrenamiento | ✅ **Resuelto (2026-12-14):** el modelo se reentrenó en Qhawai con 1.9.1 (`scripts/entrenar_v1.py`, v1, mismos resultados que el notebook). Antes: fijada en `SKLEARN_VERSION=1.9.1` y en `ml-service/pyproject.toml`; el ml-service rechaza (422 `sklearn-incompatible`) un modelo cuyo JSON declare otra versión. **El modelo oficial se entrenó con 1.6.1** (Colab): para servirlo hay que reentrenarlo con 1.9.1 o fijar 1.6.1 en el ml-service. |
 | S-12 | `-888` en la precipitación: ¿nulo o 0 (traza)? | ✅ **Confirmado (2026-12-13): `-888` = traza = 0.** Igual que `ml-service/entrenamiento/QhawAI_model.py`; cuadra con los 4 295 meses válidos. `VALOR_888=cero` por defecto (sigue siendo configurable). `MODO_AGREGACION` sigue en `escalar` por defecto (el script usa `sumar`; ver S-9). |
 | S-13 | `anio`/`mes` de `predicciones` en `resultados_modelo.json` | ✅ **Verificado:** es el mes **t**; `spi3` es el SPI-3 de t y `clase_real` la sequía de **t+1** (coincide en todas las filas con SPI-3 de t+1 ≤ −1). En `pronostico_ene2026`, `anio`/`mes` ya es el mes objetivo. `scripts/convertir_resultados.py` lo comprueba en cada conversión. |
 | S-14 | Licencia de las teselas satelitales de Esri para un plan de pago | ⏳ Para el prototipo académico se usa el servicio público con atribución. Antes de cobrar en producción: cuenta ArcGIS Location Platform (API key) o un proveedor con licencia comercial; la URL se cambia en `VITE_TESELAS_SATELITE`. |

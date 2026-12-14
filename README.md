@@ -54,20 +54,36 @@ curl http://localhost:8000/health
 - Frontend: `cd frontend && npm install && npm run dev` → <http://localhost:5173>
 - Varnish opcional: `docker compose --profile varnish up -d` → <http://localhost:8080>
 
-### Datos reales
+### Sin Docker (rápido, datos en memoria)
+
+Para probar el frontend contra la API real sin PostgreSQL. Necesita los archivos fuera de git
+(Excel SENAMHI, `ml-service/models/spi_params.json` y `v1.pkl`/`v1.json`).
 
 ```bash
-docker compose run --rm -v "$PWD/datos:/datos" backend qhawai cargar-csv /datos/senamhi.csv
+.venv/Scripts/python scripts/entrenar_v1.py          # una vez: genera v1 con scikit-learn 1.9.1 y lo compara con el notebook
+ADMIN_EMAIL=admin@qhawai.pe ADMIN_PASSWORD='<12+ caracteres>' .venv/Scripts/python scripts/servidor_local.py
+cd frontend && npm run dev                           # http://localhost:5173 (modo API)
 ```
-El lector acepta el formato del archivo SENAMHI del equipo (`CODIGO, NOMBRE, AÑO, MES, DIA, TMAX, TMIN, HR_M, PP`)
-exportado a CSV UTF-8. `-888` se toma como 0 (`VALOR_888=cero`, S-12); revisa `MODO_AGREGACION` en `.env` (S-9).
+Los datos se pierden al cerrar el servidor.
 
-### Modelo real
+### Datos reales y modelo v1 (con Docker)
 
-1. Guarda el `Pipeline` con joblib y su JSON (ver `ml-service/scripts/entrenar_ejemplo.py` como plantilla)
-   en `ml-service/models/`.
-2. `sha256sum ml-service/models/mi-modelo.{pkl,json}`
-3. `POST /admin/modelos` con la versión y los dos hashes, y `POST /admin/modelos/mi-modelo/activar?ranura=mejor`.
+```bash
+docker compose run --rm -v "$PWD/ml-service/models:/modelos" backend qhawai importar-parametros-spi /modelos/spi_params.json
+docker compose run --rm -v "$PWD/ml-service/entrenamiento/datos:/datos" backend \
+  qhawai importar-historico "/datos/INF METEOROLOGICA DIARIA - 16209.xlsx"
+```
+Luego registra v1 (`POST /admin/modelos` con los SHA-256 que imprime `entrenar_v1.py`) y actívalo
+(`POST /admin/modelos/v1/activar?ranura=estandar`).
+
+### Ciclo mensual
+
+1. El admin entra a **Carga de datos** y sube el CSV diario del SENAMHI (una estación, un mes; la primera
+   línea indica estación, código y periodo). `S/D` → nulo; `-888` → 0.
+2. Revisa el resumen (días válidos, lluvia del mes, filas rechazadas) y pulsa **Confirmar carga**.
+3. Qhawai calcula SPI-3/6 con los parámetros fijos, verifica las predicciones anteriores y genera t+1
+   (t+2 y t+3 como escenario). **Desempeño real** muestra F1, recall y exactitud balanceada.
+4. **Reentrenar** crea una versión nueva y solo la activa si su F1 en 2020-2025 no es menor.
 
 ## Pruebas
 

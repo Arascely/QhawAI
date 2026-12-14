@@ -3,18 +3,26 @@
 **Qhawai** (quechua: «observar, vigilar») — Monitoreo de sequía · Ayacucho. UNSCH · IS-484 · 2026-II.
 React 19 + Vite 8 + TypeScript + Tailwind CSS 4. Tipografías: **Outfit** (títulos, `font-heading font-extrabold`) e **Inter** (texto).
 
-> Estado: **resultados reales del modelo final** (árbol de decisión, `ml-service/models/resultados_modelo.json`)
-> y **autenticación simulada** en el navegador (sin servidor). El backend todavía no está conectado.
-
 ```bash
 cd frontend
 npm install
-npm run dev      # http://localhost:5173
+npm run dev      # http://localhost:5173 (modo API: necesita el backend en el puerto 8000)
 npm run build    # tsc + build de producción
-npm run e2e      # Playwright (usa el build en http://localhost:4173; bloquea las teselas del mapa)
+npm run e2e      # Playwright en modo demo (build en http://localhost:4173; bloquea las teselas del mapa)
 ```
 
-## Usuarios de prueba
+## Modos (`VITE_MODO`)
+
+| Modo | Login | Datos |
+|---|---|---|
+| `api` (por defecto) | Backend: JWT en memoria + cookie de refresh | Estaciones, predicciones, escenarios y desempeño de la API; métricas del notebook de `resultados.json` |
+| `demo` | Simulado en el navegador (usuarios de abajo) | Solo `resultados.json` |
+
+Backend local sin Docker: `scripts/servidor_local.py` (ver README raíz). Solo en modo API: páginas
+**Desempeño real** (todos) y **Carga de datos** (admin). Solo en modo demo: Gestión de usuarios y cambio
+de contraseña (el backend aún no tiene esos endpoints).
+
+## Usuarios de prueba (modo demo)
 
 | Rol | Plan | Correo | Contraseña | Ve |
 |---|---|---|---|---|

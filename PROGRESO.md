@@ -1,6 +1,6 @@
 # PROGRESO — QhawAI
 
-Última actualización: 2026-12-13 · Rama de trabajo: `feat/implementacion-base` (sin remoto todavía)
+Última actualización: 2026-12-14 · Rama de trabajo: `feat/implementacion-base` (sin remoto todavía)
 
 ## Bloques
 
@@ -17,21 +17,32 @@
 | 8 | Frontend esqueleto + Playwright | ✅ |
 | 9 | Base visual del frontend (diseño Figma integrado) | ✅ (datos de demostración) |
 | 10 | Frontend «Qhawai»: login simulado, roles, 8 páginas, datos en un solo archivo | ✅ |
-| 11 | Modelo oficial en la app + mapa Leaflet (satélite por plan) + planes por usuario | ✅ (resultados reales; backend sin conectar) |
+| 11 | Modelo oficial en la app + mapa Leaflet (satélite por plan) + planes por usuario | ✅ |
+| 12 | Ciclo mensual: carga CSV SENAMHI, SPI fijo, verificación, predicción t+1 + escenarios, desempeño real, reentrenamiento; frontend conectado a la API | ✅ (sin probar en PostgreSQL) |
+
+## Bloque 12 — ciclo mensual (2026-12-14)
+
+- **Modelo v1** reentrenado en Qhawai con scikit-learn 1.9.1 (`scripts/entrenar_v1.py`): mismo
+  procedimiento del notebook; prueba 2020-2025 F1 0,6355 y ROC-AUC 0,9049; diferencia máxima de
+  probabilidad con el notebook 4,95·10⁻⁵ (3 620 filas); pronóstico de enero 2026 igual en 9/9 estaciones.
+- **17 variables** del notebook en `shared/qhawai_features/variables_modelo.py`, con test de paridad
+  contra valores del notebook (2005-03, 12 estaciones).
+- **Carga mensual (admin):** CSV diario SENAMHI → resumen → confirmar. Mes válido con ≥ 90 % de días
+  (suma de días válidos, S-9). SPI-3/6 con `spi_params.json` fijo (nunca se reajusta). Verifica las
+  predicciones previas (acierto/fallo) y genera t+1; t+2 y t+3 son **escenarios** con climatología.
+- **Desempeño real** (`GET /desempeno`): F1, recall y exactitud balanceada de los meses ≥ 2026.
+- **Reentrenamiento** (`POST /admin/modelos/reentrenar`): entrena con 1993-2014 + meses nuevos,
+  elige umbral en 2015-2019 y solo activa si su F1 en 2020-2025 no es menor que el del activo.
+- **Frontend en modo API** por defecto (`VITE_MODO=demo` conserva la auth simulada para E2E).
+- Probado: pruebas unitarias/API del backend, ml-service y shared; E2E demo 14/14; recorrido completo
+  en modo API contra `scripts/servidor_local.py` (login, recarga con sesión, escenarios, carga
+  WAYLLAPAMPA 2026-02, desempeño).
 
 ## Siguiente paso exacto
 
-**Conectar el frontend a la API** cuando el equipo lo pida (hoy lee `frontend/src/data/resultados.json`
-y usa auth simulada). Antes: servir el modelo oficial en el ml-service (ver pendientes). Sección por sección:
-
-| Sección | Endpoint existente | Falta en el backend |
-|---|---|---|
-| Inicio (tarjetas, mapa, lista) | `GET /estaciones` (última predicción por estación) | — |
-| Predicción | `GET /predicciones?fecha` (estándar); `GET /predicciones/{id}` (mejor, con login) | Elegir la ranura en una ruta pública o mostrar «requiere plan Pro» |
-| Estaciones | `GET /estaciones/{id}/spi` (SPI-3, 12 meses) | `GET /estaciones/{id}/precipitacion` (lluvia mensual) |
-| Modelos | `GET /admin/modelos/metricas` (solo owner) | Ruta pública con métricas, ROC y matriz de los 3 modelos (añadir al JSON del modelo) |
-| Datos históricos | `GET /estaciones/{id}/spi/historico` (con login) | Serie pública mensual lluvia + SPI para tabla y CSV |
-| Login, planes, panel owner | `/auth/*`, `/planes`, `/suscripciones`, `/admin/*` | Pantallas con el nuevo estilo (las anteriores se retiraron; están en el historial de git) |
+1. Probar la migración `0002_ciclo_mensual` y el repositorio SQL contra PostgreSQL (CI o Docker).
+2. Backend para lo que en modo API aún no existe: gestión de usuarios, cambio de contraseña y
+   edición de estaciones (hoy esta última queda en `localStorage`).
 
 Pendientes anteriores (siguen vigentes):
 
@@ -126,16 +137,11 @@ frontend 14 E2E ✔ (repetidas 4 veces, 56/56). Se omiten 19 de integración por
 - `docs/cloudflare.md` (checklist de DNS/SSL/caché) y el dominio (D-8).
 
 ### Supuestos ⚠️ que necesitan una decisión del equipo
-- **S-12 ✅ resuelto (2026-12-13):** `-888 → 0` confirmado; `VALOR_888=cero` por defecto.
-  Queda abierto solo el modo de agregación: el script suma los días válidos (`MODO_AGREGACION=sumar`)
-  y el valor por defecto es `escalar`.
-- **S-7:** el método SPI del notebook no está confirmado (por defecto gamma MLE `floc=0`);
-  `test_coincide_con_notebook` está en `skip` hasta recibir valores de referencia.
-- **S-8, S-11:** mes cíclico (`t` por defecto, configurable en el JSON) y versión de scikit-learn:
-  el ml-service exige `1.9.1`, pero **el modelo oficial se entrenó con 1.6.1**.
-- **Modelo oficial en el ml-service (pendiente):** `modelo_sequia.joblib` usa 17 variables; 6 no
-  existen en `shared/qhawai_features` (`spi3_l1`, `dspi3`, `anom2`, `clim_t1`, `peso_t1`,
-  `spi3_reg`) y faltan sus definiciones (notebook). Tampoco tiene el `.json` de metadatos.
+- **S-12 y S-9 ✅ resueltos:** `-888 → 0`; el mes es la suma de los días válidos (`MODO_AGREGACION=sumar`).
+- **S-11 ✅ resuelto (2026-12-14):** el modelo se reentrena en Qhawai con 1.9.1 (v1); el
+  `modelo_sequia.joblib` de Colab (1.6.1) queda solo como referencia.
+- **SPI del ciclo mensual:** usa los parámetros fijos de `spi_params.json` (fórmula del notebook).
+- La carga de WAYLLAPAMPA 2026-02 sola no da SPI-3: faltan los meses 2026-01 (y anteriores del trimestre).
 - **S-14:** licencia comercial de las teselas de Esri antes de cobrar (hoy, servicio público con
   atribución; URL configurable con `VITE_TESELAS_SATELITE`).
 - **S-10 ✅ resuelto (2026-12-13):** coordenadas y altitudes exactas de los metadatos SENAMHI.
@@ -145,5 +151,6 @@ frontend 14 E2E ✔ (repetidas 4 veces, 56/56). Se omiten 19 de integración por
 - Los **modelos de ejemplo** se entrenaron con lluvia sintética: no predicen sequía real.
 
 ### Datos locales
-- El Excel SENAMHI (`ml-service/entrenamiento/datos/`), los límites del INEI (`db/geo/fuentes/`) y el
-  modelo oficial (`ml-service/models/modelo_sequia.joblib`, `resultados_modelo.json`) están fuera de git.
+- El Excel SENAMHI (`ml-service/entrenamiento/datos/`), los límites del INEI (`db/geo/fuentes/`), el
+  modelo oficial (`modelo_sequia.joblib`, `resultados_modelo.json`), `spi_params.json` y `v1.pkl`/`v1.json`
+  (`ml-service/models/`) están fuera de git.

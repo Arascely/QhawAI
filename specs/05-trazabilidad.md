@@ -127,3 +127,17 @@ Rutas de prueba relativas a `backend/` salvo que se indique otra cosa. Niveles: 
 | Mapa satelital solo en planes de pago, OSM para todos (ADR-31) | `frontend/src/componentes/MapaEstaciones.tsx`, `frontend/src/auth/planes.ts` | E `mapa: plan Gratis…`, `mapa: plan de pago…` |
 | Estaciones coloreadas por probabilidad y límites del INEI | `MapaEstaciones.tsx`, `scripts/generar_mapa_ayacucho.py` | E `administrador: … colorea las 12 estaciones por probabilidad` |
 | Plan por usuario (gestión y perfil) | `servicioAuth.ts`, `paginas/Cuenta.tsx` | E `Gestión de usuarios…`, `menú de usuario…` |
+
+## Ciclo mensual de datos y predicción (2026-12-14)
+
+| Requisito | Componente | Pruebas |
+|---|---|---|
+| Carga CSV SENAMHI con resumen previo (admin), validaciones y SHA-256 | `adaptadores/entrada/lector_senamhi.py`, `CargarDatos.previsualizar`, `POST /admin/datos/previsualizar` | U `test_ciclo_mensual.py` (fixture WAYLLAPAMPA 2026-02) |
+| Agregación mensual ≥ 90 % y suma, `origen=carga` (S-9) | `shared/qhawai_features/agregacion.py`, `CargarDatos` | U `test_agregacion.py`, `test_ciclo_mensual.py` |
+| SPI-3/6 con parámetros fijos (ADR-32) | `variables_modelo.spi_gamma`, `importar_parametros_spi` | U `test_variables_modelo.py`, `test_pipeline.py` |
+| Verificación de predicciones previas | `PrediccionRepository.verificar` | U `test_ciclo_mensual.py` |
+| Predicción t+1 con 17 variables + escenarios t+2/t+3 (ADR-34) | `variables_modelo.py`, `GenerarPredicciones` | U `test_variables_modelo.py` (paridad con el notebook), `test_pipeline.py` |
+| Desempeño real (F1, recall, exactitud balanceada) | `GET /desempeno`, `frontend/src/paginas/Operacion.tsx` | U `test_ciclo_mensual.py` · recorrido manual en modo API |
+| Reentrenamiento con versionado y regla de F1 (ADR-33) | `ml-service/.../entrenamiento.py`, `POST /model/train`, `POST /admin/modelos/reentrenar` | U `test_ciclo_mensual.py`, pruebas del ml-service |
+| Migración `0002_ciclo_mensual` | `db/migraciones/versions/0002_ciclo_mensual.py` | U `test_esquema.py` · I pendiente (PostgreSQL) |
+| Frontend en modo API (ADR-35) | `frontend/src/auth/SesionContext.tsx`, `backend/datosApi.ts` | E `app.spec.ts` (modo demo) · recorrido manual con `scripts/servidor_local.py` |
