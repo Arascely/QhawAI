@@ -58,3 +58,43 @@ def test_hash_incorrecto_es_error_externo(cliente):
 def test_features_incompatibles(cliente):
     with pytest.raises(ErrorServicioExterno):
         cliente.predecir([Instancia(1, Mes(2026, 3), {"spi3_t": 0.0})])
+
+
+def _filas_sinteticas():
+    """12 meses × 1993-2025 con las 17 variables; sequía cuando el SPI-3 sintético es bajo."""
+    import random
+
+    from qhawai.aplicacion.puertos_datos import FilaEntrenamiento
+    from qhawai_features.variables_modelo import VARIABLES_MODELO
+
+    azar = random.Random(7)
+    filas = []
+    for anio in range(1993, 2026):
+        for _mes in range(12):
+            valores = {v: azar.gauss(0, 1) for v in VARIABLES_MODELO}
+            sequia = int(valores["spi3"] + azar.gauss(0, 0.5) < -1)
+            filas.append(FilaEntrenamiento(anio, valores, sequia))
+    return filas
+
+
+def test_entrenar_escribe_version_nueva_y_se_puede_cargar(tmp_path):
+    """POST /model/train: escribe {version}.pkl/.json, devuelve sus SHA-256 y nunca sobrescribe."""
+    from qhawai_features.variables_modelo import VARIABLES_MODELO
+
+    config = ConfiguracionML(modelos_dir=tmp_path, ml_token_interno="t")
+    cliente = ClienteMLHttp(
+        "http://ml", "t", cliente=TestClient(crear_app(config=config), base_url="http://ml")
+    )
+    filas = _filas_sinteticas()
+    r = cliente.entrenar("v-prueba", VARIABLES_MODELO, filas)
+    assert (tmp_path / "v-prueba.pkl").exists() and (tmp_path / "v-prueba.json").exists()
+    assert set(r["metricas"]) >= {"entrenamiento", "validacion", "prueba"}
+    assert 0 < r["umbral"] < 1
+
+    info = cliente.recargar("v-prueba", r["sha256_artefacto"], r["sha256_metadatos"])
+    assert info.version == "v-prueba" and [f.canonico for f in info.features] == list(
+        VARIABLES_MODELO
+    )
+
+    with pytest.raises(ErrorServicioExterno):
+        cliente.entrenar("v-prueba", VARIABLES_MODELO, filas)
