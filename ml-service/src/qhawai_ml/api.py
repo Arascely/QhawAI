@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from qhawai_ml.config import ConfiguracionML
-from qhawai_ml.errores import ErrorML, NoAutorizado, SinModelo
+from qhawai_ml.errores import ErrorML, FeaturesInvalidas, NoAutorizado, SinModelo
 from qhawai_ml.servicio import ModeloCargado, ServicioModelo
 
 log = logging.getLogger("qhawai_ml")
@@ -28,6 +28,18 @@ class Instancia(BaseModel):
 
 class SolicitudPrediccion(BaseModel):
     instancias: list[Instancia] = Field(min_length=1, max_length=100)
+
+
+class FilaEntrenamiento(BaseModel):
+    anio: int = Field(ge=1993, le=2200)
+    variables: dict[str, float | None]
+    sequia_t1: int = Field(ge=0, le=1)
+
+
+class SolicitudEntrenamiento(BaseModel):
+    version: str = Field(pattern=r"^[A-Za-z0-9._-]{1,40}$")
+    variables: list[str] = Field(min_length=1, max_length=50)
+    filas: list[FilaEntrenamiento] = Field(min_length=10, max_length=50_000)
 
 
 class SolicitudRecarga(BaseModel):
@@ -143,5 +155,28 @@ def crear_app(
             solicitud.version, solicitud.sha256_artefacto, solicitud.sha256_metadatos
         )
         return _info(modelo)
+
+    @app.post("/model/train", dependencies=[Depends(verificar_token)])
+    def entrenar_modelo(solicitud: SolicitudEntrenamiento) -> dict:
+        """Entrena un candidato con el procedimiento del notebook. NO lo activa: lo decide el backend."""
+        from qhawai_ml.entrenamiento import Fila, entrenar
+
+        filas = []
+        for i, f in enumerate(solicitud.filas):
+            faltan = [v for v in solicitud.variables if v not in f.variables]
+            if faltan:
+                raise FeaturesInvalidas(f"a la fila {i} le faltan variables", [
+                    {"campo": f"filas.{i}.variables.{v}", "mensaje": "falta"} for v in faltan])  # fmt: skip
+            filas.append(Fila(f.anio, f.variables, f.sequia_t1))  # type: ignore[arg-type]
+        actual = servicio.actual
+        mismo = actual is not None and list(actual.metadatos.canonicas) == solicitud.variables
+        try:
+            return entrenar(
+                filas, solicitud.variables, solicitud.version, servicio.modelos_dir,
+                actual.estimador if mismo else None,  # type: ignore[union-attr]
+                actual.metadatos.umbral if mismo else None,  # type: ignore[union-attr]
+            )  # fmt: skip
+        except ValueError as error:
+            raise FeaturesInvalidas(str(error)) from error
 
     return app
