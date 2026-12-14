@@ -1,5 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
-import mapa from './data/mapa-ayacucho.json'
+import type { ReactNode } from 'react'
 
 const shapes = {
   home: <><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/></>,
@@ -25,6 +24,8 @@ const shapes = {
   eyeOff: <path d="m3 3 18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>,
   edit: <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16zM13.5 6.5l4 4"/>,
   chevron: <path d="m6 9 6 6 6-6"/>,
+  lock: <><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></>,
+  satellite: <><path d="m13 7 4 4-6 6-4-4zM6 14l-3 3 4 4 3-3M14 6l3-3 4 4-3 3"/><path d="M16 16a3 3 0 0 0 3-3m-3 6a6 6 0 0 0 6-6"/></>,
   crest: <><path d="M12 2c-2.5 2-5.5 2.5-8.5 3v7c0 4.2 3.5 7.2 8.5 10 5-2.8 8.5-5.8 8.5-10V5c-3-.5-6-1-8.5-3Z"/><path d="M12 5c-1.8 1-3.3 1.5-6 2v5c0 3 2.5 5.5 6 7.5 3.5-2 6-4.5 6-7.5V7c-2.7-.5-4.2-1-6-2Z" strokeWidth=".8"/><path d="M8.5 10.5c1.4-.3 2.6 0 3.5 1 1-.9 2.1-1.3 3.5-1V14c-1.4-.3-2.5 0-3.5 1-1-.9-2.1-1.3-3.5-1zM12 11.5V15m0-7v.5" strokeWidth="1"/></>,
 } satisfies Record<string, ReactNode>
 export type IconName = keyof typeof shapes
@@ -46,37 +47,4 @@ export function ProjectArt() {
     {Array.from({ length: 10 }, (_, i) => <path key={i} d={`M${28 + i * 26} ${253 + i * 3} Q${235 + i * 4} ${227 - i * 7} ${307 + i * 12} ${215 - i * 7} T${509 + i * 3} ${190 - i * 7} T699 ${162 - i * 7}`} fill="none" stroke="#efad8c" strokeOpacity=".19"/>)}
     <path d="m365 55 5-3 5 3m-31 11 4-2 4 2" stroke="#f1c192" opacity=".55" fill="none"/>
   </svg>
-}
-
-type MapStation = { name: string; p: number; x: number; y: number; riesgo: boolean }
-export function AyacuchoMap({ stations, active, onSelect }: { stations: MapStation[]; active: number | null; onSelect: (i: number | null) => void }) {
-  const station = active === null ? null : stations[active]
-  const { ancho, alto } = mapa.vista
-  return <div className="map-canvas" style={{ aspectRatio: `${ancho} / ${alto}` }}>
-    <svg className="map-art" viewBox={`0 0 ${ancho} ${alto}`} aria-hidden="true">
-      <defs>
-        <pattern id="map-grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0v30" fill="none" stroke="#dedcd0" strokeWidth=".55" /></pattern>
-        <linearGradient id="map-region" x2="1" y2="1"><stop stopColor="#e2e6d6"/><stop offset=".52" stopColor="#dddcc5"/><stop offset="1" stopColor="#d8dfc9"/></linearGradient>
-      </defs>
-      <rect width={ancho} height={alto} fill="#f0eee3"/><rect width={ancho} height={alto} fill="url(#map-grid)" />
-      <g fill="#ebe9dc" stroke="#cfcdbb" strokeWidth=".9" strokeLinejoin="round">
-        {mapa.vecinos.map(v => <path key={v.nombre} d={v.d} />)}
-      </g>
-      <path d={mapa.departamento} fill="url(#map-region)" />
-      <g fill="none" stroke="#a4ae95" strokeWidth=".85" strokeLinejoin="round">
-        {mapa.provincias.map(p => <path key={p.nombre} d={p.d}><title>{p.nombre}</title></path>)}
-      </g>
-      <path d={mapa.departamento} fill="none" stroke="#8c9b80" strokeWidth="2" strokeLinejoin="round"/>
-      <g className="map-labels" textAnchor="middle">
-        {mapa.vecinos.map(v => <text key={v.nombre} x={v.etiqueta[0]} y={v.etiqueta[1]}>{v.nombre.toUpperCase()}</text>)}
-      </g>
-      <g className="map-provincias" textAnchor="middle">
-        {mapa.provincias.map(p => <text key={p.nombre} x={p.etiqueta[0]} y={p.etiqueta[1]}>{p.nombre}</text>)}
-      </g>
-    </svg>
-    <div className="north" aria-hidden="true"><span>N</span><svg width="17" height="22" viewBox="0 0 18 23"><path d="M9 2 16 20 9 16 2 20Z" fill="#59674c"/><path d="M9 2v14l7 4Z" fill="#a1aa91"/></svg></div>
-    {stations.map((s, i) => <button key={s.name} type="button" style={{ left: `${s.x / ancho * 100}%`, top: `${s.y / alto * 100}%` } as CSSProperties} className={`map-pin ${s.riesgo ? 'map-pin-risk' : ''}`} aria-label={`${s.name}: ${s.riesgo ? 'sequía probable' : 'normal'}`} aria-pressed={active === i} title={s.name} onClick={() => onSelect(active === i ? null : i)}><i /></button>)}
-    {station && <div className="map-popup" aria-live="polite"><strong>{station.name}</strong><span>{station.riesgo ? 'Sequía probable' : 'Normal'} · {station.p} %</span></div>}
-    <span className="map-scale">Límites: INEI</span>
-  </div>
 }

@@ -1,5 +1,5 @@
-// Forma de los resultados que muestra la app. El notebook (o el backend) debe producir un
-// objeto con esta misma forma para reemplazar los datos de demostración (ver README).
+// Forma de `resultados.json`, que genera scripts/convertir_resultados.py a partir del JSON
+// oficial del notebook (ml-service/models/resultados_modelo.json). Ver README del frontend.
 
 /** Mes en formato 'AAAA-MM'. */
 export type Mes = string
@@ -15,61 +15,53 @@ export interface Estacion {
   activa: boolean
 }
 
-/** Un mes de una estación: lluvia total (mm) y SPI-3. `null` = mes no válido (< 90 % de días). */
-export interface RegistroMensual {
-  codigo: string
-  mes: Mes
-  lluvia: number | null
-  spi3: number | null
-}
-
-export type TipoModelo = 'linea_base' | 'principal' | 'extension'
-export type NombreMetrica = 'rocAuc' | 'exactitudBalanceada' | 'f1' | 'recall' | 'precision'
+/** referencia = línea base; silabo = modelo del curso; extension = fuera del sílabo. */
+export type TipoModelo = 'referencia' | 'silabo' | 'extension'
+export type Conjunto = 'entrenamiento' | 'validacion' | 'prueba'
+export type NombreMetrica =
+  | 'exactitud' | 'error' | 'exactitudBalanceada' | 'precision' | 'recall' | 'f1' | 'rocAuc' | 'logLoss'
 
 export interface Modelo {
   id: string
   nombre: string
   tipo: TipoModelo
-  descripcion: string
-  /** Umbral de decisión elegido en validación (probabilidad ≥ umbral → sequía). */
-  umbral: number
-  /** Métricas en el conjunto de prueba (2020-2025). */
-  metricas: Partial<Record<NombreMetrica, number>>
-  /** Qué métricas ya vienen del notebook (las demás son de demostración). */
-  metricasReales: NombreMetrica[]
-  /** Matriz de confusión en prueba: [VN, FP, FN, VP]. */
-  matriz?: [number, number, number, number]
-  /** Puntos de la curva ROC: [tasa de falsos positivos, tasa de verdaderos positivos]. */
-  roc?: [number, number][]
+  /** Métricas por conjunto. Las que el notebook no calculó (p. ej. ROC-AUC de persistencia) no vienen. */
+  metricas: Record<Conjunto, Partial<Record<NombreMetrica, number>>>
 }
 
-/** Probabilidad de sequía (SPI-3 ≤ −1) en el mes objetivo t+1, por estación y modelo. */
+/** Predicción del modelo final para una estación: probabilidad de sequía (SPI-3 ≤ −1) en t+1. */
 export interface Prediccion {
   codigo: string
-  modelo: string // Modelo.id
   mesObjetivo: Mes // t+1
   probabilidad: number // 0..1
-  /** Lo que pasó realmente (si el mes ya ocurrió): true = hubo sequía. */
+  /** Lo que pasó en t+1: true = hubo sequía; null = todavía no ocurre (pronóstico). */
   observado: boolean | null
+  /** SPI-3 del mes t (el último dato que vio el modelo). */
+  spi3: number
+  conjunto: Conjunto | 'pronostico'
 }
 
 export interface ResultadosModelo {
   esDemo: boolean
-  generadoEl: string
-  periodo: { desde: Mes; hasta: Mes }
-  /** Límite inferior del nivel "medio" del semáforo; el nivel "alto" empieza en el umbral del modelo. */
+  origen: { archivo: string; sha256: string; convertidoEl: string }
+  proyecto: string
+  fuente: string
+  objetivo: string
+  /** id del modelo cuyas predicciones muestra la app. */
+  modeloFinal: string
+  /** Umbral de decisión del modelo final, elegido en validación. */
+  umbral: number
+  /** Límite inferior del nivel «medio» del semáforo (convención de la interfaz). */
   umbralMedio: number
+  variables: string[]
+  division: Record<Conjunto, string>
   estaciones: Estacion[]
   modelos: Modelo[]
-  series: RegistroMensual[]
+  /** Matriz de confusión del modelo final en prueba: [VN, FP, FN, VP]. */
+  matrizPrueba: [number, number, number, number]
+  /** Curva ROC del modelo final en prueba: [tasa de falsos positivos, tasa de verdaderos positivos]. */
+  rocPrueba: [number, number][]
   predicciones: Prediccion[]
 }
 
 export type Rol = 'admin' | 'usuario'
-
-export interface UsuarioPrueba {
-  nombre: string
-  correo: string
-  contrasena: string
-  rol: Rol
-}

@@ -2,15 +2,17 @@
 // Todo el resto de la app usa solo la interfaz `ServicioAuth`: para pasar al backend real
 // (que ya tiene JWT y roles) basta con escribir otra implementación de esta interfaz.
 
-import { usuariosPrueba } from '../data/mock'
 import type { Rol } from '../data/tipos'
+import type { CodigoPlan } from './planes'
 import { sha256 } from './sha256'
+import { usuariosPrueba } from './usuariosPrueba'
 
 export interface Usuario {
   id: string
   nombre: string
   correo: string
   rol: Rol
+  plan: CodigoPlan
   activo: boolean
   creadoEl: string
 }
@@ -21,13 +23,16 @@ export interface ServicioAuth {
   registrar(nombre: string, correo: string, contrasena: string): Usuario
   salir(): void
   listarUsuarios(): Usuario[]
-  actualizarUsuario(id: string, cambios: Partial<Pick<Usuario, 'nombre' | 'rol' | 'activo'>>): Usuario
+  actualizarUsuario(id: string, cambios: Partial<Pick<Usuario, 'nombre' | 'rol' | 'plan' | 'activo'>>): Usuario
   cambiarContrasena(id: string, actual: string, nueva: string): void
   restablecerContrasena(id: string): string
   eliminarUsuario(id: string): void
 }
 
 export class ErrorAuth extends Error {}
+
+/** true mientras se use esta implementación local (sin backend): muestra las cuentas de prueba. */
+export const AUTH_SIMULADA = true
 
 interface UsuarioGuardado extends Usuario {
   sal: string
@@ -36,6 +41,8 @@ interface UsuarioGuardado extends Usuario {
 
 const CLAVE_USUARIOS = 'qhawai.usuarios'
 const CLAVE_SESION = 'qhawai.sesion'
+const CLAVE_SEMILLA = 'qhawai.semilla'
+const VERSION_SEMILLA = '2' // súbela al cambiar usuariosPrueba.ts
 const HORAS_SESION = 12
 
 export const normalizarCorreo = (correo: string) => correo.trim().toLowerCase()
@@ -51,15 +58,19 @@ export function validarContrasena(contrasena: string): string | null {
 
 function leerUsuarios(): UsuarioGuardado[] {
   const guardados = localStorage.getItem(CLAVE_USUARIOS)
-  if (guardados) return JSON.parse(guardados)
-  // Primera visita: se siembran los usuarios de prueba de data/mock.ts.
-  const iniciales = usuariosPrueba.map((u, i) => {
+  if (guardados && localStorage.getItem(CLAVE_SEMILLA) === VERSION_SEMILLA) return JSON.parse(guardados)
+  // Primera visita, o datos de una versión anterior: se agregan las cuentas de prueba que falten
+  // y las cuentas creadas antes de existir los planes reciben uno (el de prueba o «Gratis»).
+  const previos: UsuarioGuardado[] = guardados ? JSON.parse(guardados) : []
+  const usuarios = previos.map(u => ({ ...u, plan: u.plan ?? usuariosPrueba.find(p => p.correo === u.correo)?.plan ?? 'gratis' }))
+  usuariosPrueba.filter(p => !usuarios.some(u => u.correo === p.correo)).forEach((u, i) => {
     const sal = nuevaSal()
-    return { id: `u${i + 1}`, nombre: u.nombre, correo: u.correo, rol: u.rol, activo: true,
-      creadoEl: new Date().toISOString(), sal, hash: hashContrasena(sal, u.contrasena) }
+    usuarios.push({ id: `u${usuarios.length + i + 1}-${Date.now()}`, nombre: u.nombre, correo: u.correo, rol: u.rol, plan: u.plan,
+      activo: true, creadoEl: new Date().toISOString(), sal, hash: hashContrasena(sal, u.contrasena) })
   })
-  guardarUsuarios(iniciales)
-  return iniciales
+  guardarUsuarios(usuarios)
+  localStorage.setItem(CLAVE_SEMILLA, VERSION_SEMILLA)
+  return usuarios
 }
 
 function guardarUsuarios(usuarios: UsuarioGuardado[]): void {
@@ -97,7 +108,7 @@ export const servicioAuthLocal: ServicioAuth = {
     if (usuarios.some(u => u.correo === normalizarCorreo(correo))) throw new ErrorAuth('Ya existe una cuenta con ese correo.')
     const sal = nuevaSal()
     const nuevo: UsuarioGuardado = { id: `u${Date.now()}`, nombre: nombre.trim(), correo: normalizarCorreo(correo),
-      rol: 'usuario', activo: true, creadoEl: new Date().toISOString(), sal, hash: hashContrasena(sal, contrasena) }
+      rol: 'usuario', plan: 'gratis', activo: true, creadoEl: new Date().toISOString(), sal, hash: hashContrasena(sal, contrasena) }
     guardarUsuarios([...usuarios, nuevo])
     return publico(nuevo)
   },

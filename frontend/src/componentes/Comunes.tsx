@@ -1,8 +1,6 @@
 import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import type { Nivel } from '../data/fuente'
-import type { Estacion } from '../data/tipos'
 import { Icon, type IconName } from '../Visuals'
-import mapa from '../data/mapa-ayacucho.json'
 
 export const AYUDA_SPI =
   'El SPI-3 (Índice Estandarizado de Precipitación) compara la lluvia acumulada de 3 meses con lo normal para esa época. Un valor ≤ −1 indica sequía.'
@@ -20,8 +18,12 @@ export function Ayuda({ texto = AYUDA_SPI, etiqueta = '¿Qué es el SPI-3?' }: {
   )
 }
 
-export function Estado({ riesgo }: { riesgo: boolean }) {
-  return <span className={`status ${riesgo ? 'status-risk' : 'status-normal'}`}><i />{riesgo ? 'Sequía probable' : 'Normal'}</span>
+const TEXTO_ESTADO: Record<Nivel, string> = { bajo: 'Riesgo bajo', medio: 'Riesgo medio', alto: 'Sequía probable' }
+
+/** Estado pronosticado de una estación; `null` = sin pronóstico (faltan datos del mes previo). */
+export function Estado({ nivel }: { nivel: Nivel | null }) {
+  if (!nivel) return <span className="status status-off"><i />Sin pronóstico</span>
+  return <span className={`status status-${nivel}`}><i />{TEXTO_ESTADO[nivel]}</span>
 }
 
 export function TituloTarjeta({ icono, titulo, subtitulo, children }: { icono: IconName; titulo: string; subtitulo: string; children?: ReactNode }) {
@@ -92,12 +94,6 @@ export function Semaforo({ nivel }: { nivel: Nivel }) {
       {(['bajo', 'medio', 'alto'] as const).map(n => <span key={n} className={n === nivel ? 'traffic-active' : ''}>{ETIQUETA_NIVEL[n]}</span>)}
     </div>
   )
-}
-
-/** Proyecta lat/lon al lienzo del mapa (misma proyección que scripts/generar_mapa_ayacucho.py). */
-export function posicionMapa(e: Pick<Estacion, 'lat' | 'lon'>) {
-  const { oeste, norte, escala, coseno } = mapa.vista
-  return { x: (e.lon - oeste) * escala * coseno, y: (norte - e.lat) * escala }
 }
 
 export function descargarCSV(nombreArchivo: string, encabezados: string[], filas: (string | number | null)[][]) {

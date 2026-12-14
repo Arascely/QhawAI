@@ -2,7 +2,13 @@ import { expect, test, type Page } from '@playwright/test'
 
 // Autenticación simulada (localStorage). Cada prueba empieza con el navegador limpio.
 const ADMIN = { correo: 'admin@qhawai.pe', clave: 'Admin2026' }
-const USUARIO = { correo: 'usuario@qhawai.pe', clave: 'Usuario2026' }
+const USUARIO = { correo: 'usuario@qhawai.pe', clave: 'Usuario2026' } // plan Gratis
+const AGRICULTOR = { correo: 'agricultor@qhawai.pe', clave: 'Agricultor2026' } // plan Agricultor Básico
+
+// Las pruebas no dependen de internet: se bloquean las teselas de Esri y OpenStreetMap.
+test.beforeEach(async ({ page }) => {
+  await page.route(/arcgisonline\.com|tile\.openstreetmap\.org/, ruta => ruta.abort())
+})
 
 async function ingresar(page: Page, { correo, clave }: { correo: string; clave: string }) {
   await page.goto('/#login')
@@ -64,48 +70,78 @@ test('usuario: solo ve Inicio, Predicción, Estaciones y Datos históricos', asy
   await expect(page).toHaveURL(/#inicio$/)
 })
 
-test('administrador: ve todo y el mapa colorea las 12 estaciones', async ({ page }) => {
+test('administrador: ve todo y el mapa colorea las 12 estaciones por probabilidad', async ({ page }) => {
   await ingresar(page, ADMIN)
   for (const s of ['Inicio', 'Predicción', 'Estaciones', 'Datos históricos', 'Modelos', 'Gestión de usuarios', 'Acerca del proyecto']) {
     await expect(menu(page).getByRole('link', { name: s })).toBeVisible()
   }
   await expect(page.locator('.side-subtitle')).toHaveText('Monitoreo de sequía · Ayacucho')
   await expect(page.locator('.course-badge')).toHaveText('IS-484 · 2026-II')
-  await expect(page.locator('.demo-badge')).toHaveText('Datos de demostración')
-  await expect(page.locator('.map-pin')).toHaveCount(12)
-  const riesgo = await page.locator('.map-pin-risk').count()
-  expect(riesgo).toBeGreaterThan(0)
-  expect(riesgo).toBeLessThan(12)
+  await expect(page.locator('.demo-badge')).toHaveCount(0) // resultados reales del modelo
+  await expect(page.locator('.marcador-estacion')).toHaveCount(12)
+  // Enero 2026: 9 estaciones con pronóstico y 3 sin dato de diciembre 2025 (Puquio, Paucaray, Huancasancos).
+  await expect(page.locator('.marcador-sinDato')).toHaveCount(3)
+  await expect(page.getByRole('region', { name: 'Mapa de las estaciones de Ayacucho' })).toBeVisible()
+  await expect(page.locator('.limite-departamento')).toHaveCount(1) // borde blanco del GeoJSON de Ayacucho
 })
 
-test('Predicción muestra la probabilidad con semáforo y compara modelos', async ({ page }) => {
+test('mapa: plan Gratis ve OpenStreetMap y el satélite bloqueado', async ({ page }) => {
+  await ingresar(page, USUARIO)
+  const capas = page.getByRole('group', { name: 'Capa base del mapa' })
+  await expect(capas.getByRole('button', { name: 'Satélite' })).toBeDisabled()
+  await expect(capas.getByRole('button', { name: 'Mapa' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Satélite: requiere plan de pago')).toBeVisible()
+  await expect(page.locator('.leaflet-control-attribution')).toContainText('OpenStreetMap')
+})
+
+test('mapa: plan de pago ve el satélite de Esri por defecto y puede cambiar a OSM', async ({ page }) => {
+  await ingresar(page, AGRICULTOR)
+  const capas = page.getByRole('group', { name: 'Capa base del mapa' })
+  await expect(capas.getByRole('button', { name: 'Satélite' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.leaflet-control-attribution')).toContainText('Esri')
+  await expect(page.locator('.leaflet-control-attribution')).toContainText('Maxar')
+  await capas.getByRole('button', { name: 'Mapa' }).click()
+  await expect(page.locator('.leaflet-control-attribution')).toContainText('OpenStreetMap')
+  await expect(page.locator('.leaflet-control-attribution')).not.toContainText('Esri')
+})
+
+test('Predicción: semáforo del modelo final y aviso cuando no hay pronóstico', async ({ page }) => {
   await ingresar(page, USUARIO)
   await page.goto('/#prediccion')
-  await page.getByRole('combobox', { name: /^Estación meteorológica/ }).selectOption({ label: 'Puquio (Lucanas)' })
-  await page.getByRole('combobox', { name: /^Modelo/ }).selectOption({ label: 'Regresión logística' })
+  await expect(page.getByText(/Modelo: Árbol de decisión/)).toBeVisible()
+  await page.getByRole('combobox', { name: /^Estación meteorológica/ }).selectOption({ label: 'Huanta (Huanta)' })
   await page.getByRole('button', { name: 'Predecir' }).click()
-  await expect(page.locator('.probability')).toHaveText(/\d+ %/)
-  await expect(page.locator('.traffic-active')).toHaveCount(1)
-  await expect(page.getByRole('heading', { name: 'Comparar modelos' })).toBeVisible()
+  await expect(page.locator('.probability')).toHaveText('98 %') // enero 2026
+  await expect(page.locator('.traffic-active')).toHaveText('Alto')
+  await page.getByRole('combobox', { name: /^Estación meteorológica/ }).selectOption({ label: 'Puquio (Lucanas)' })
+  await page.getByRole('button', { name: 'Predecir' }).click()
+  await expect(page.getByRole('heading', { name: 'Sin pronóstico' })).toBeVisible()
 })
 
 test('Datos históricos: gráficos 1993-2025 con filtros y CSV', async ({ page }) => {
   await ingresar(page, USUARIO)
   await page.goto('/#historicos')
   await page.getByRole('combobox', { name: /^Desde/ }).selectOption('1993')
-  await expect(page.getByRole('img', { name: /Lluvia mensual/ })).toBeVisible()
   await expect(page.getByRole('img', { name: /SPI-3 de/ })).toBeVisible()
+  await expect(page.getByRole('img', { name: /Probabilidad de sequía pronosticada/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Lluvia/ })).toHaveCount(0) // el JSON del modelo no trae precipitación
   const descarga = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Descargar CSV' }).click()
   expect((await descarga).suggestedFilename()).toMatch(/^qhawai-.*1993-2025\.csv$/)
 })
 
-test('Modelos: tabla con la línea base y aviso honesto', async ({ page }) => {
+test('Modelos: 3 modelos + 2 referencias, aviso honesto y conjunto elegible', async ({ page }) => {
   await ingresar(page, ADMIN)
   await page.goto('/#modelos')
-  await expect(page.locator('tbody tr').first()).toContainText('Persistencia')
-  for (const m of ['Regresión logística', 'Árbol de decisión', 'Red neuronal MLP', 'Random Forest']) await expect(page.locator('tbody').first()).toContainText(m)
-  await expect(page.locator('.nota-honesta')).toContainText('Árbol de decisión no supera a la persistencia')
+  const tabla = page.locator('tbody').first()
+  await expect(tabla.locator('tr')).toHaveCount(5)
+  for (const m of ['Persistencia', 'Clase mayoritaria', 'Regresión logística', 'Árbol de decisión', 'Random Forest']) await expect(tabla).toContainText(m)
+  await expect(tabla).not.toContainText('MLP')
+  await expect(tabla.locator('tr', { hasText: 'Árbol de decisión' })).toContainText('Final')
+  await expect(page.locator('.nota-honesta')).toContainText('Regresión logística no supera a la persistencia en F1')
+  await page.getByRole('combobox', { name: /^Conjunto/ }).selectOption('entrenamiento')
+  await expect(tabla.locator('tr', { hasText: 'Árbol de decisión' })).toContainText('0,66')
+  await expect(page.getByRole('heading', { name: /Matriz de confusión/ })).toBeVisible()
 })
 
 test('Gestión de usuarios: crear y restablecer contraseña', async ({ page }) => {
@@ -120,6 +156,8 @@ test('Gestión de usuarios: crear y restablecer contraseña', async ({ page }) =
   const fila = page.locator('tr', { hasText: 'juan@ejemplo.pe' })
   await fila.getByRole('button', { name: 'Restablecer clave' }).click()
   await expect(page.getByText(/Contraseña temporal de juan@ejemplo.pe: Qhawai\d{4}/)).toBeVisible()
+  await fila.getByRole('combobox', { name: /^Plan de/ }).selectOption('agri_pro')
+  await expect(fila.getByRole('combobox', { name: /^Plan de/ })).toHaveValue('agri_pro')
 })
 
 test('menú de usuario: Mi perfil y Cerrar sesión', async ({ page }) => {
@@ -127,6 +165,7 @@ test('menú de usuario: Mi perfil y Cerrar sesión', async ({ page }) => {
   await page.getByRole('button', { name: /Menú de/ }).click()
   await page.getByRole('menuitem', { name: 'Mi perfil' }).click()
   await expect(page.getByRole('heading', { name: 'Mi perfil' })).toBeVisible()
+  await expect(page.getByText('Plan Gratis')).toBeVisible()
   await page.getByRole('button', { name: /Menú de/ }).click()
   await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click()
   await expect(page).toHaveURL(/#login$/)

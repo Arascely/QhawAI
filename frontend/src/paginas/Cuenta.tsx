@@ -1,5 +1,6 @@
 // Mi perfil (todos) y Gestión de usuarios (solo administrador).
 import { useState, type FormEvent } from 'react'
+import { esDePago, PLANES, planPorCodigo, precioPlan, type CodigoPlan } from '../auth/planes'
 import { useSesion } from '../auth/SesionContext'
 import { ErrorAuth, validarContrasena, type Usuario } from '../auth/servicioAuth'
 import { Aviso, CampoTexto, CORREO_VALIDO, Encabezado, iniciales } from '../componentes/Comunes'
@@ -54,6 +55,8 @@ export function PaginaPerfil() {
           <h2>{usuario.nombre}</h2>
           <p className="muted">{usuario.correo}</p>
           <span className="role-badge">{ROL[usuario.rol]}</span>
+          <p className="mt-3"><strong>Plan {planPorCodigo(usuario.plan).nombre}</strong> · {precioPlan(planPorCodigo(usuario.plan))}</p>
+          <p className="muted">{esDePago(usuario.plan) ? 'Incluye el mapa satelital.' : 'El mapa satelital requiere un plan de pago; pídelo al administrador.'}</p>
           <p className="muted mt-2">Cuenta creada el {fecha(usuario.creadoEl)}</p>
         </section>
         <div className="grid gap-5">
@@ -83,7 +86,7 @@ export function PaginaUsuarios() {
   const { usuario: yo, servicio, refrescar } = useSesion()
   const [usuarios, setUsuarios] = useState<Usuario[]>(() => servicio.listarUsuarios())
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'error' | 'info'; texto: string } | null>(null)
-  const [nuevo, setNuevo] = useState({ nombre: '', correo: '', contrasena: '', rol: 'usuario' as Rol })
+  const [nuevo, setNuevo] = useState({ nombre: '', correo: '', contrasena: '', rol: 'usuario' as Rol, plan: 'gratis' as CodigoPlan })
   const [errores, setErrores] = useState<Record<string, string>>({})
 
   const recargar = () => { setUsuarios(servicio.listarUsuarios()); refrescar() }
@@ -108,21 +111,21 @@ export function PaginaUsuarios() {
     if (Object.keys(nuevos).length) return
     accion(() => {
       const creado = servicio.registrar(nuevo.nombre, nuevo.correo, nuevo.contrasena)
-      if (nuevo.rol === 'admin') servicio.actualizarUsuario(creado.id, { rol: 'admin' })
-      setNuevo({ nombre: '', correo: '', contrasena: '', rol: 'usuario' })
+      servicio.actualizarUsuario(creado.id, { rol: nuevo.rol, plan: nuevo.plan })
+      setNuevo({ nombre: '', correo: '', contrasena: '', rol: 'usuario', plan: 'gratis' })
       return `Usuario ${creado.correo} creado.`
     })
   }
 
   return (
     <>
-      <Encabezado antetitulo="ADMINISTRACIÓN" titulo="Gestión de usuarios" descripcion="Crea cuentas, cambia roles, desactiva accesos y restablece contraseñas." />
+      <Encabezado antetitulo="ADMINISTRACIÓN" titulo="Gestión de usuarios" descripcion="Crea cuentas, cambia roles y planes, desactiva accesos y restablece contraseñas." />
       {aviso && <div className="mb-4"><Aviso tipo={aviso.tipo}>{aviso.texto}</Aviso></div>}
       <section className="panel content-panel">
         <h2>Usuarios ({usuarios.length})</h2>
         <div className="table-wrap mt-3">
           <table>
-            <thead><tr>{['Usuario', 'Rol', 'Estado', 'Alta', 'Acciones'].map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
+            <thead><tr>{['Usuario', 'Rol', 'Plan', 'Estado', 'Alta', 'Acciones'].map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
             <tbody>
               {usuarios.map(u => {
                 const soyYo = u.id === yo?.id
@@ -135,7 +138,13 @@ export function PaginaUsuarios() {
                         <option value="usuario">Usuario</option><option value="admin">Administrador</option>
                       </select>
                     </td>
-                    <td><span className={`status ${u.activo ? 'status-normal' : 'status-off'}`}><i />{u.activo ? 'Activo' : 'Desactivado'}</span></td>
+                    <td>
+                      <select aria-label={`Plan de ${u.nombre}`} value={u.plan}
+                        onChange={e => accion(() => { servicio.actualizarUsuario(u.id, { plan: e.target.value as CodigoPlan }) })}>
+                        {PLANES.map(p => <option key={p.codigo} value={p.codigo}>{p.nombre}</option>)}
+                      </select>
+                    </td>
+                    <td><span className={`status ${u.activo ? 'status-bajo' : 'status-off'}`}><i />{u.activo ? 'Activo' : 'Desactivado'}</span></td>
                     <td>{fecha(u.creadoEl)}</td>
                     <td className="acciones">
                       <button className="secondary-button compacto" disabled={soyYo}
@@ -162,6 +171,11 @@ export function PaginaUsuarios() {
           <label className="field"><span>Rol</span>
             <select value={nuevo.rol} onChange={e => setNuevo({ ...nuevo, rol: e.target.value as Rol })}>
               <option value="usuario">Usuario (técnico / agricultor)</option><option value="admin">Administrador</option>
+            </select>
+          </label>
+          <label className="field"><span>Plan</span>
+            <select value={nuevo.plan} onChange={e => setNuevo({ ...nuevo, plan: e.target.value as CodigoPlan })}>
+              {PLANES.map(p => <option key={p.codigo} value={p.codigo}>{p.nombre} · {precioPlan(p)}</option>)}
             </select>
           </label>
         </div>

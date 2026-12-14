@@ -1,13 +1,19 @@
-// Único punto de acceso a los datos. Las páginas NUNCA importan mock.ts directamente.
-// Para conectar los resultados reales del modelo, cambia solo la siguiente importación, por
-// ejemplo por un JSON exportado del notebook con la forma de `ResultadosModelo`:
-//   import resultados from './resultados.json'
-import { resultadosDemo as resultados } from './mock'
-import type { Estacion, Mes, Modelo, Prediccion, RegistroMensual } from './tipos'
+// Único punto de acceso a los datos. Las páginas NUNCA importan resultados.json directamente.
+// Para actualizar el modelo: reemplaza ml-service/models/resultados_modelo.json y ejecuta
+//   .venv/Scripts/python scripts/convertir_resultados.py
+import datos from './resultados.json'
+import type { Conjunto, Estacion, Mes, Modelo, Prediccion, ResultadosModelo } from './tipos'
+
+const resultados = datos as ResultadosModelo
 
 export const esDemo = resultados.esDemo
-export const periodo = resultados.periodo
+export const origen = resultados.origen
+export const umbral = resultados.umbral
+export const variables = resultados.variables
+export const division = resultados.division
 export const modelos: Modelo[] = resultados.modelos
+export const matrizPrueba = resultados.matrizPrueba
+export const rocPrueba = resultados.rocPrueba
 
 // ── Estaciones (el administrador puede editarlas; los cambios se guardan en el navegador) ──
 const CLAVE_ESTACIONES = 'qhawai.estaciones'
@@ -41,16 +47,24 @@ export function restablecerEstaciones(): void {
 }
 
 // ── Modelos ──
-export function modeloPorId(id: string): Modelo {
-  return modelos.find(m => m.id === id) ?? modelos[0]
+/** El modelo cuyas predicciones muestra la app (lo decide el notebook). */
+export const modeloFinal: Modelo = modelos.find(m => m.id === resultados.modeloFinal)!
+export const persistencia: Modelo | undefined = modelos.find(m => m.id === 'persistencia')
+
+export const NOMBRE_CONJUNTO: Record<Conjunto, string> = {
+  entrenamiento: 'Entrenamiento', validacion: 'Validación', prueba: 'Prueba',
 }
 
-/** El mejor modelo (sin contar la línea base) según ROC-AUC. */
-export function mejorModelo(): Modelo {
-  return [...modelos].filter(m => m.tipo !== 'linea_base').sort((a, b) => (b.metricas.rocAuc ?? 0) - (a.metricas.rocAuc ?? 0))[0]
+/** Modelos (sin las referencias) cuyo F1 no supera al de persistencia en ese conjunto. */
+export function noSuperanPersistencia(conjunto: Conjunto): Modelo[] {
+  const base = persistencia?.metricas[conjunto].f1
+  if (base === undefined) return []
+  return modelos.filter(m => m.tipo !== 'referencia' && (m.metricas[conjunto].f1 ?? 0) <= base)
 }
 
-// ── Predicciones ──
+// ── Predicciones (solo del modelo final) ──
+const porClave = new Map(resultados.predicciones.map(p => [`${p.codigo}|${p.mesObjetivo}`, p]))
+
 export function mesesPronosticados(): Mes[] {
   return [...new Set(resultados.predicciones.map(p => p.mesObjetivo))].sort()
 }
@@ -59,36 +73,66 @@ export function ultimoMesPronosticado(): Mes {
   return mesesPronosticados().at(-1)!
 }
 
-export function prediccion(codigo: string, mesObjetivo: Mes, modelo: string): Prediccion | undefined {
-  return resultados.predicciones.find(p => p.codigo === codigo && p.mesObjetivo === mesObjetivo && p.modelo === modelo)
+export function prediccion(codigo: string, mesObjetivo: Mes): Prediccion | undefined {
+  return porClave.get(`${codigo}|${mesObjetivo}`)
 }
 
 export type Nivel = 'bajo' | 'medio' | 'alto'
 
 /** Semáforo: alto si la probabilidad alcanza el umbral del modelo; medio desde `umbralMedio`. */
-export function nivel(probabilidad: number, modelo: Modelo): Nivel {
-  if (probabilidad >= modelo.umbral) return 'alto'
+export function nivel(probabilidad: number): Nivel {
+  if (probabilidad >= resultados.umbral) return 'alto'
   if (probabilidad >= resultados.umbralMedio) return 'medio'
   return 'bajo'
 }
 
-export function esSequia(p: Prediccion | undefined, modelo: Modelo): boolean {
-  return !!p && p.probabilidad >= modelo.umbral
+export const umbralMedio = resultados.umbralMedio
+
+export function esSequia(p: Prediccion | undefined): boolean {
+  return !!p && p.probabilidad >= resultados.umbral
 }
 
-// ── Series mensuales ──
+// ── Serie histórica por estación: SPI-3 del mes y lo que el modelo predijo para ese mes ──
+export interface RegistroMensual {
+  mes: Mes
+  spi3: number | null
+  /** Sequía observada en este mes (SPI-3 ≤ −1). */
+  sequia: boolean | null
+  /** Probabilidad que el modelo dio a este mes (pronosticado un mes antes). */
+  probabilidad: number | null
+}
+
 export function serie(codigo: string, desde?: Mes, hasta?: Mes): RegistroMensual[] {
-  return resultados.series.filter(r => r.codigo === codigo && (!desde || r.mes >= desde) && (!hasta || r.mes <= hasta))
+  const meses = new Map<Mes, RegistroMensual>()
+  const registro = (mes: Mes) => meses.get(mes) ?? meses.set(mes, { mes, spi3: null, sequia: null, probabilidad: null }).get(mes)!
+  for (const p of resultados.predicciones) {
+    if (p.codigo !== codigo) continue
+    const previo = registro(mesAnterior(p.mesObjetivo))
+    previo.spi3 = p.spi3
+    previo.sequia = p.spi3 <= -1
+    const objetivo = registro(p.mesObjetivo)
+    objetivo.probabilidad = p.probabilidad
+    if (p.observado !== null) objetivo.sequia = p.observado
+  }
+  return [...meses.values()]
+    .filter(r => (!desde || r.mes >= desde) && (!hasta || r.mes <= hasta))
+    .sort((a, b) => a.mes.localeCompare(b.mes))
 }
 
 export function aniosDisponibles(): number[] {
-  const desde = Number(periodo.desde.slice(0, 4))
-  const hasta = Number(periodo.hasta.slice(0, 4))
+  const meses = resultados.predicciones.map(p => mesAnterior(p.mesObjetivo)).sort()
+  const desde = Number(meses[0].slice(0, 4))
+  const hasta = Number(meses.at(-1)!.slice(0, 4))
   return Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i)
 }
 
 // ── Formato ──
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+
+export function mesAnterior(mes: Mes): Mes {
+  const [anio, m] = mes.split('-').map(Number)
+  return m === 1 ? `${anio - 1}-12` : `${anio}-${String(m - 1).padStart(2, '0')}`
+}
 
 export function nombreMes(mes: Mes, corto = false): string {
   const [anio, m] = mes.split('-').map(Number)

@@ -3,8 +3,9 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { useSesion } from '../auth/SesionContext'
 import { ErrorAuth, validarContrasena } from '../auth/servicioAuth'
 import { Aviso, CampoTexto, CORREO_VALIDO } from '../componentes/Comunes'
-import { esDemo } from '../data/fuente'
-import { usuariosPrueba } from '../data/mock'
+import { planPorCodigo } from '../auth/planes'
+import { AUTH_SIMULADA } from '../auth/servicioAuth'
+import { usuariosPrueba } from '../auth/usuariosPrueba'
 import { irA } from '../rutas'
 import { Icon } from '../Visuals'
 
@@ -69,10 +70,12 @@ export function PaginaLogin() {
         <button className="primary-button w-full" type="submit">Ingresar</button>
       </form>
       <p className="auth-switch">¿No tienes cuenta? <a href="#registro">Crear una cuenta</a></p>
-      {esDemo && (
+      {AUTH_SIMULADA && (
         <details className="demo-users">
-          <summary>Usuarios de prueba (demostración)</summary>
-          <ul>{usuariosPrueba.map(u => <li key={u.correo}><strong>{u.rol === 'admin' ? 'Administrador' : 'Usuario'}:</strong> {u.correo} · {u.contrasena}</li>)}</ul>
+          <summary>Cuentas de prueba (acceso simulado)</summary>
+          <ul>{usuariosPrueba.map(u => (
+            <li key={u.correo}><strong>{u.rol === 'admin' ? 'Administrador' : 'Usuario'} · {planPorCodigo(u.plan).nombre}:</strong> {u.correo} · {u.contrasena}</li>
+          ))}</ul>
         </details>
       )}
     </MarcoAcceso>
