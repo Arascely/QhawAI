@@ -11,6 +11,7 @@ for c in ['AÑO','MES','DIA']:
 d['pp'] = pd.to_numeric(d['PP'].str.strip().replace({'S/D': np.nan, '-888': '0'}))
 print(d['pp'].isna().sum(), d['pp'].min(), d['pp'].max())   # 32988  0.0  75.2
 
+
 # Paso 5: filtrar estaciones malas y años
 d = d[~d['NOMBRE'].isin(['LAMPA','LUCANAS','PAUZA','CHILCAYOC'])]
 d = d[d['AÑO'] >= 1993]
