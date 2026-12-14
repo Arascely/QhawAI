@@ -105,11 +105,11 @@
   .card-title h2 { font-size: 21px; }
   .card-title p { margin-top: 3px; color: var(--muted); line-height: 1.3; }
   .count-badge { @apply inline-flex shrink-0 items-center rounded-full font-semibold; background: #e5ebde; color: #32583a; padding: 4px 9px; font-size: 12px; }
-  .map-canvas { position: relative; isolation: isolate; min-height: 300px; overflow: hidden; border: 1px solid #dedccd; border-radius: 9px; background: #efede0; }
+  .map-canvas { position: relative; isolation: isolate; width: 100%; overflow: hidden; border: 1px solid #dedccd; border-radius: 9px; background: #efede0; }
   .map-art { position: absolute; width: 100%; height: 100%; }
-  .map-labels text { fill: #5d6454; letter-spacing: .16em; font-size: 12px; font-weight: 600; }
-  .map-labels .region-label { fill: #40543e; font-weight: 700; }
-  .map-pin { display: grid; place-items: center; width: 44px; height: 44px; position: absolute; left: var(--pin-x); transform: translate(-50%,-50%); border-radius: 50%; }
+  .map-labels text { fill: #8a8d7c; letter-spacing: .16em; font-size: 11px; font-weight: 600; }
+  .map-provincias text { fill: #4f5d48; font-size: 9.5px; font-weight: 600; paint-order: stroke; stroke: #e4e6d6; stroke-width: 3px; pointer-events: none; }
+  .map-pin { display: grid; place-items: center; width: 44px; height: 44px; position: absolute; transform: translate(-50%,-50%); border-radius: 50%; }
   .map-pin i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff9eb; background: #3e6b48; box-shadow: 0 1px 4px #303c3a77; }
   .map-pin-risk i { background: #7b1e2b; }
   .map-pin:hover i, .map-pin[aria-pressed=true] i { box-shadow: 0 0 0 3px #59392b75; }
@@ -290,8 +290,6 @@
     .hero { padding: 21px 18px; }
     .hero-art { width: 100%; opacity: .6; }
     .hero p { font-size: 14px; }
-    .map-canvas { min-height: 295px; }
-    .map-labels text { letter-spacing: 0; font-size: 15px; }
   }
   @media (max-width: 479px) {
     .course-badge { display: none; }
@@ -300,8 +298,6 @@
     .hero-place { display: block; margin-top: 2px; }
     .hero-dash { display: none; }
     .map-panel { padding-inline: 11px; }
-    .map-art { width: 125%; left: -13%; }
-    .map-pin { left: calc(var(--pin-x) * 1.25 - 13%); }
     .section-heading .help [role=tooltip] { left: auto; right: -48px; transform: none; }
   }
 }

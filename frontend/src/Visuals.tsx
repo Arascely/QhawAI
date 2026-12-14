@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
+import mapa from './data/mapa-ayacucho.json'
 
 const shapes = {
   home: <><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/></>,
@@ -47,47 +48,35 @@ export function ProjectArt() {
   </svg>
 }
 
-const region = 'M280 21 308 26 313 43 327 48 322 71 341 84 331 108 347 124 354 143 340 163 354 178 347 195 366 204 368 223 388 230 391 247 413 249 432 269 447 273 444 291 456 309 445 331 418 337 386 325 368 333 343 315 324 319 306 309 283 320 262 303 237 307 233 289 213 277 208 254 187 244 197 225 180 207 198 188 187 173 203 158 197 142 218 129 215 110 234 100 231 86 252 77 251 56 267 49 265 33Z'
-const boundary = [
-  'M251 56 274 64 291 80 331 82', 'M231 86 250 101 278 111 291 80',
-  'M215 110 241 122 259 117 278 111 305 123 321 109 331 108',
-  'M197 142 218 149 241 142 241 122M218 149 219 172 197 187',
-  'M241 142 265 151 291 143 305 123M265 151 263 172 246 182 219 172',
-  'M291 143 302 166 322 173 340 163M302 166 284 184 263 172',
-  'M180 207 217 218 246 203 246 182M246 203 273 214 284 184',
-  'M322 173 310 188 316 217 347 195M273 214 295 228 316 217 338 228 368 223',
-  'M187 244 224 239 242 253 277 245 295 228M277 245 286 267 270 283 237 307',
-  'M316 217 326 242 315 259 286 267M326 242 351 252 388 230',
-  'M315 259 327 279 324 319M351 252 348 275 327 279M348 275 378 285 386 325',
-  'M378 285 400 277 413 249M400 277 419 294 456 309',
-]
-
 type MapStation = { name: string; p: number; x: number; y: number; riesgo: boolean }
 export function AyacuchoMap({ stations, active, onSelect }: { stations: MapStation[]; active: number | null; onSelect: (i: number | null) => void }) {
   const station = active === null ? null : stations[active]
-  return <div className="map-canvas">
-    <svg className="map-art" viewBox="0 0 600 350" preserveAspectRatio="none" aria-hidden="true">
+  const { ancho, alto } = mapa.vista
+  return <div className="map-canvas" style={{ aspectRatio: `${ancho} / ${alto}` }}>
+    <svg className="map-art" viewBox={`0 0 ${ancho} ${alto}`} aria-hidden="true">
       <defs>
         <pattern id="map-grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0v30" fill="none" stroke="#dedcd0" strokeWidth=".55" /></pattern>
-        <clipPath id="ayacucho-outline"><path d={region} /></clipPath>
         <linearGradient id="map-region" x2="1" y2="1"><stop stopColor="#e2e6d6"/><stop offset=".52" stopColor="#dddcc5"/><stop offset="1" stopColor="#d8dfc9"/></linearGradient>
       </defs>
-      <rect width="600" height="350" fill="#f0eee3"/><rect width="600" height="350" fill="url(#map-grid)" />
-      <g fill="none" stroke="#d8d8c8" strokeWidth="1">
-        <path d="M0 113 53 94 93 97 126 75 179 68 204 43 265 33M0 235l44 3 38-32 47-4 51 5M0 312l62-7 35 21 44-26 72-23M322 71l42-12 29 11 34-21 39 4 44-28 90-10M354 143l45-7 35 19 41-14 53 16 72-27M368 223l53-7 34 18 33-20 54 19 58-5M445 331l53-15 37 16 36-7 29 12"/>
-        {Array.from({length: 12}, (_, i) => <path key={i} d={`M${-25+i*11} ${267+i*10} Q${80+i*9} ${173+i*11} ${107+i*13} ${222+i*7} T${237+i*12} ${227+i*5} T${440+i*13} ${189+i*7} T${638+i*10} ${221+i*8}`} opacity=".52" />)}
+      <rect width={ancho} height={alto} fill="#f0eee3"/><rect width={ancho} height={alto} fill="url(#map-grid)" />
+      <g fill="#ebe9dc" stroke="#cfcdbb" strokeWidth=".9" strokeLinejoin="round">
+        {mapa.vecinos.map(v => <path key={v.nombre} d={v.d} />)}
       </g>
-      <path d={region} fill="url(#map-region)" stroke="#8c9b80" strokeWidth="2" strokeLinejoin="round"/>
-      <g clipPath="url(#ayacucho-outline)">
-        {Array.from({length: 19}, (_, i) => <path key={i} d={`M${124+i*9} 357 Q${109+i*14} ${289-i*4} ${182+i*14} ${223-i*1.5} T${236+i*11} ${126-i*6} T${332+i*12} ${11-i*3}`} fill="none" stroke="#a8b29a" opacity=".29" />)}
-        {boundary.map(d => <path key={d} d={d} fill="none" stroke="#a4ae95" strokeWidth=".85" />)}
-        <path d="M300 25q-19 25-4 54t-13 45q-29 34-11 64t-18 52q-11 19 13 34t50 49" fill="none" stroke="#f5f1de" strokeWidth="2" strokeDasharray="4 3"/>
+      <path d={mapa.departamento} fill="url(#map-region)" />
+      <g fill="none" stroke="#a4ae95" strokeWidth=".85" strokeLinejoin="round">
+        {mapa.provincias.map(p => <path key={p.nombre} d={p.d}><title>{p.nombre}</title></path>)}
       </g>
-      <g className="map-labels" textAnchor="middle"><text x="117" y="64">HUANCAVELICA</text><text x="486" y="103">CUSCO</text><text x="491" y="187">APURÍMAC</text><text x="97" y="212">ICA</text><text x="510" y="306">AREQUIPA</text><text className="region-label" x="249" y="234">AYACUCHO</text></g>
+      <path d={mapa.departamento} fill="none" stroke="#8c9b80" strokeWidth="2" strokeLinejoin="round"/>
+      <g className="map-labels" textAnchor="middle">
+        {mapa.vecinos.map(v => <text key={v.nombre} x={v.etiqueta[0]} y={v.etiqueta[1]}>{v.nombre.toUpperCase()}</text>)}
+      </g>
+      <g className="map-provincias" textAnchor="middle">
+        {mapa.provincias.map(p => <text key={p.nombre} x={p.etiqueta[0]} y={p.etiqueta[1]}>{p.nombre}</text>)}
+      </g>
     </svg>
     <div className="north" aria-hidden="true"><span>N</span><svg width="17" height="22" viewBox="0 0 18 23"><path d="M9 2 16 20 9 16 2 20Z" fill="#59674c"/><path d="M9 2v14l7 4Z" fill="#a1aa91"/></svg></div>
-    {stations.map((s, i) => <button key={s.name} type="button" style={{ '--pin-x': `${s.x / 6}%`, top: `${s.y / 3.5}%` } as CSSProperties} className={`map-pin ${s.riesgo ? 'map-pin-risk' : ''}`} aria-label={`${s.name}: ${s.riesgo ? 'sequía probable' : 'normal'}`} aria-pressed={active === i} title={s.name} onClick={() => onSelect(active === i ? null : i)}><i /></button>)}
+    {stations.map((s, i) => <button key={s.name} type="button" style={{ left: `${s.x / ancho * 100}%`, top: `${s.y / alto * 100}%` } as CSSProperties} className={`map-pin ${s.riesgo ? 'map-pin-risk' : ''}`} aria-label={`${s.name}: ${s.riesgo ? 'sequía probable' : 'normal'}`} aria-pressed={active === i} title={s.name} onClick={() => onSelect(active === i ? null : i)}><i /></button>)}
     {station && <div className="map-popup" aria-live="polite"><strong>{station.name}</strong><span>{station.riesgo ? 'Sequía probable' : 'Normal'} · {station.p} %</span></div>}
-    <span className="map-scale">Mapa esquemático</span>
+    <span className="map-scale">Límites: INEI</span>
   </div>
 }

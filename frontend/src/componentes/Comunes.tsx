@@ -2,6 +2,7 @@ import { useId, useState, type InputHTMLAttributes, type ReactNode } from 'react
 import type { Nivel } from '../data/fuente'
 import type { Estacion } from '../data/tipos'
 import { Icon, type IconName } from '../Visuals'
+import mapa from '../data/mapa-ayacucho.json'
 
 export const AYUDA_SPI =
   'El SPI-3 (Índice Estandarizado de Precipitación) compara la lluvia acumulada de 3 meses con lo normal para esa época. Un valor ≤ −1 indica sequía.'
@@ -93,9 +94,10 @@ export function Semaforo({ nivel }: { nivel: Nivel }) {
   )
 }
 
-/** Proyección lineal de lat/lon al lienzo del mapa esquemático (viewBox 600 × 350). */
+/** Proyecta lat/lon al lienzo del mapa (misma proyección que scripts/generar_mapa_ayacucho.py). */
 export function posicionMapa(e: Pick<Estacion, 'lat' | 'lon'>) {
-  return { x: Math.round(180 + ((e.lon + 75.15) / 2.2) * 276), y: Math.round(21 + ((-12.1 - e.lat) / 3.5) * 316) }
+  const { oeste, norte, escala, coseno } = mapa.vista
+  return { x: (e.lon - oeste) * escala * coseno, y: (norte - e.lat) * escala }
 }
 
 export function descargarCSV(nombreArchivo: string, encabezados: string[], filas: (string | number | null)[][]) {

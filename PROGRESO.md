@@ -115,8 +115,10 @@ frontend 2 E2E ✔. Se omiten 19 de integración por falta de Docker.
 - **S-8, S-11:** mes cíclico (`t` por defecto, configurable en el JSON) y versión de scikit-learn
   (`1.9.1`; el modelo real debe guardarse con esa versión o cambiarla en `ml-service/pyproject.toml`
   y en `SKLEARN_VERSION`).
-- **S-10:** coordenadas y altitudes de las 12 estaciones son aproximadas (códigos reales).
-- **D-9:** límites oficiales del INEI: la geografía actual es provisional (Voronoi).
+- **S-10 ✅ resuelto (2026-12-13):** coordenadas y altitudes exactas de los metadatos SENAMHI.
+- **D-9 (parcial):** los límites del INEI ya dibujan el mapa del frontend
+  (`scripts/generar_mapa_ayacucho.py` → `frontend/src/data/mapa-ayacucho.json`); en PostGIS la
+  geografía sigue siendo provisional (Voronoi) hasta cargarlos con `cargar_limites.sh`.
 - Los **modelos de ejemplo** se entrenaron con lluvia sintética: no predicen sequía real.
 
 ### Datos locales
