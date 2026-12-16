@@ -26,7 +26,8 @@ const PLANES_VALIDOS: CodigoPlan[] = ['gratis', 'agri_basico', 'agri_pro', 'empr
 export function usuarioDesdePerfil(p: Perfil & { id?: string }): Usuario {
   return {
     id: p.id ?? p.email, nombre: p.nombre, correo: p.email, rol: p.rol === 'owner' ? 'admin' : 'usuario',
-    plan: PLANES_VALIDOS.includes(p.plan as CodigoPlan) ? (p.plan as CodigoPlan) : 'gratis',
+    // El owner tiene todos los permisos: en la interfaz equivale al plan más alto (Empresa).
+    plan: p.rol === 'owner' ? 'empresa' : PLANES_VALIDOS.includes(p.plan as CodigoPlan) ? (p.plan as CodigoPlan) : 'gratis',
     activo: true, creadoEl: new Date().toISOString(),
   }
 }

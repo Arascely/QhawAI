@@ -225,9 +225,10 @@ class PagosSQL:
             proveedor=evento.proveedor, id_solicitud=evento.id_solicitud, tipo=evento.tipo,
             id_recurso=evento.id_recurso, firma_valida=evento.firma_valida, sha256_cuerpo=evento.sha256_cuerpo,
             cuerpo=dict(evento.cuerpo) if isinstance(evento.cuerpo, Mapping) else None,
-        ).on_conflict_do_nothing(index_elements=["proveedor", "id_solicitud"])  # fmt: skip
+        ).on_conflict_do_nothing(index_elements=["proveedor", "id_solicitud"]).returning(t.evento_webhook.c.id)  # fmt: skip
+        # RETURNING y no rowcount: con RETURNING implícito psycopg informa rowcount = -1.
         with self.motor.begin() as c:
-            return c.execute(stmt).rowcount == 1
+            return c.execute(stmt).first() is not None
 
     def cerrar_evento(
         self, proveedor: str, id_solicitud: str, resultado: str, error: str | None = None
@@ -246,9 +247,9 @@ class NotificacionesSQL:
         stmt = insert(t.notificacion).values(
             usuario_id=usuario_id, canal=canal, plantilla=plantilla, clave_idempotencia=clave,
             referencia=dict(referencia), estado=estado, error=error,
-        ).on_conflict_do_nothing(index_elements=["clave_idempotencia"])  # fmt: skip
+        ).on_conflict_do_nothing(index_elements=["clave_idempotencia"]).returning(t.notificacion.c.id)  # fmt: skip
         with self.motor.begin() as c:
-            return c.execute(stmt).rowcount == 1
+            return c.execute(stmt).first() is not None
 
     def existe(self, clave: str) -> bool:
         with self.motor.connect() as c:

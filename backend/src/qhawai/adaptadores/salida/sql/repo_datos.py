@@ -11,7 +11,7 @@ from typing import Any
 
 from qhawai_features.mes import Mes
 from qhawai_features.spi import ParametrosSPI, categoria_spi
-from sqlalchemy import Engine, and_, cast, delete, func, select, text, update
+from sqlalchemy import Engine, Text, and_, cast, delete, func, literal, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.exc import IntegrityError
 
@@ -707,7 +707,9 @@ class MapaSQL:
             for tipo, (contenido, etag) in capas.items():
                 stmt = insert(t.capa_mapa).values(
                     tipo=tipo, fecha_objetivo=fecha, modelo_version_id=modelo_version_id,
-                    contenido=cast(contenido, JSONB), etag=etag,
+                    # El texto ya es JSON: se pasa como Text para que PostgreSQL lo parsee (con
+                    # cast(str, JSONB) SQLAlchemy lo serializaría otra vez y quedaría un string JSON).
+                    contenido=cast(literal(contenido, Text()), JSONB), etag=etag,
                 )  # fmt: skip
                 c.execute(stmt.on_conflict_do_update(
                     index_elements=["tipo", "fecha_objetivo", "modelo_version_id"],
