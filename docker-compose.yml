@@ -1,7 +1,7 @@
 # QhawAI — entorno local y de prototipo.
 #   docker compose up -d --build                       # núcleo
 #   docker compose --profile varnish up -d             # + Varnish en :8080
-#   docker compose --profile prod up -d                # + Cloudflare Tunnel
+#   docker compose --profile prod up -d --build        # + frontend (nginx) y Cloudflare Tunnel
 # Puertos publicados solo en 127.0.0.1 (no accesibles desde la red).
 
 name: qhawai
@@ -70,9 +70,10 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./db/geo:/geo:ro
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PUERTO_HOST:-5432}:5432"  # cámbialo si ya tienes PostgreSQL local
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      # Por TCP: durante la inicialización solo escucha el socket unix y no debe contar como listo.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -181,15 +182,42 @@ services:
     depends_on:
       - backend
 
+  # Frontend estático (nginx sin root). Solo en prod: en desarrollo se usa `npm run dev`.
+  frontend:
+    profiles: ["prod"]
+    build:
+      context: frontend
+      args:
+        VITE_MODO: api
+        VITE_API_URL: ${URL_PUBLICA_API:-http://localhost:8000}
+        VITE_TESELAS_SATELITE: ${VITE_TESELAS_SATELITE:-}
+    image: qhawai/frontend:local
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: unless-stopped
+
+  # Túnel gestionado desde el panel de Cloudflare (Zero Trust → Networks → Tunnels). Rutas:
+  #   app.qhawai.site → http://frontend:8080    api.qhawai.site → http://backend:8000
+  # IP fija para que el backend confíe en CF-Connecting-IP solo si viene del túnel (SEG-36).
   cloudflared:
     profiles: ["prod"]
     image: cloudflare/cloudflared:2025.11.1@sha256:89ee50efb1e9cb2ae30281a8a404fed95eb8f02f0a972617526f8c5b417acae2
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
-      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN}
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN:-}
+    networks:
+      default:
+        ipv4_address: 172.30.0.250
     depends_on:
       - backend
+      - frontend
     restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
 
 volumes:
   pgdata:

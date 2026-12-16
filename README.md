@@ -109,6 +109,15 @@ scopes + refresh rotado, webhooks HMAC-SHA256, actions por SHA, imágenes por di
 hashes. Commits firmados y protección de `main`: [CONTRIBUTING.md](CONTRIBUTING.md) y
 `scripts/configurar_proteccion.sh`.
 
+## Publicar con Cloudflare Tunnel (qhawai.site)
+
+1. En `.env`: `CF_TUNNEL_TOKEN` (solo el token `eyJ…`), `URL_PUBLICA_API=https://api.qhawai.site`,
+   `URL_FRONTEND=https://app.qhawai.site`, `CORS_ORIGENES=https://app.qhawai.site` y
+   `PROXIES_CONFIABLES=172.30.0.250/32`. Opcional, para purgar el CDN: `CF_API_TOKEN` y `CF_ZONA_ID`.
+2. En Cloudflare → Zero Trust → Networks → Tunnels → *Public hostnames*:
+   `app.qhawai.site` → `HTTP` `frontend:8080` y `api.qhawai.site` → `HTTP` `backend:8000`.
+3. `docker compose --profile prod up -d --build` (construye el frontend con `VITE_API_URL` = `URL_PUBLICA_API`).
+
 ## Subir a GitHub (una vez)
 
 ```bash

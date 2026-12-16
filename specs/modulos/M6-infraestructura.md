@@ -37,7 +37,7 @@ flowchart LR
 | Elemento | Configuración |
 |---|---|
 | Dominio | `<dominio>` (pendiente: el usuario lo confirma). |
-| DNS | `api.<dominio>` → origen (proxy naranja). `<dominio>` y `www` → frontend (fase posterior; p. ej. Cloudflare Pages). |
+| DNS | Dominio `qhawai.site`. Rutas públicas del túnel: `app.qhawai.site` → `http://frontend:8080` (nginx con el build de Vite) y `api.qhawai.site` → `http://backend:8000`. Ambos son el mismo sitio, así que la cookie `SameSite=Strict` de refresh funciona (ADR-28). |
 | SSL/TLS | Modo **Full (strict)**, "Always Use HTTPS", TLS ≥ 1.2, HSTS (`max-age=31536000; includeSubDomains`) una vez estable. |
 | Conexión al origen | **Propuesta: Cloudflare Tunnel** (`cloudflared`): no abre puertos en el servidor ni requiere IP pública, y funciona incluso en una PC del laboratorio. Alternativa: certificado Origin CA en un proxy (Caddy) con el firewall abierto solo a los rangos IP de Cloudflare. |
 | Reglas de caché | **Elegible para caché:** `GET` a `/estaciones*`, `/predicciones` (sin id), `/mapa/provincias*`, `/mapa/grilla*`, `/planes`, `/zonas` (catálogo), `/enso`, respetando el `Cache-Control` del origen. **Bypass:** `/auth/*`, `/cuenta/*`, `/admin/*`, `/webhooks/*`, `/dev/*`, `/reportes/*`, y cualquier solicitud con cabecera `Authorization` o `X-API-Key`. |
