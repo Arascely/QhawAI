@@ -1,5 +1,6 @@
 // Pantallas públicas: inicio de sesión y registro.
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile'
 import { useSesion } from '../auth/SesionContext'
 import { ErrorAuth, validarContrasena } from '../auth/servicioAuth'
 import { Aviso, CampoTexto, CORREO_VALIDO } from '../componentes/Comunes'
@@ -8,6 +9,27 @@ import { AUTH_SIMULADA } from '../auth/servicioAuth'
 import { usuariosPrueba } from '../auth/usuariosPrueba'
 import { irA } from '../rutas'
 import { Icon } from '../Visuals'
+import { TURNSTILE_SITE_KEY } from '../config'
+
+/** Estado del widget de Cloudflare Turnstile. Sin site key no se muestra y no bloquea nada. */
+function useVerificacionHumana() {
+  const ref = useRef<TurnstileInstance>(null)
+  const [token, setToken] = useState('')
+  const activa = TURNSTILE_SITE_KEY !== ''
+  return {
+    activa,
+    token,
+    lista: !activa || token !== '',
+    // El token es de un solo uso: tras cada envío se pide uno nuevo.
+    reiniciar: () => { setToken(''); ref.current?.reset() },
+    widget: activa ? (
+      <div className="auth-turnstile">
+        <Turnstile ref={ref} siteKey={TURNSTILE_SITE_KEY} options={{ language: 'es', theme: 'light', size: 'flexible' }}
+          onSuccess={setToken} onExpire={() => setToken('')} onError={() => setToken('')} />
+      </div>
+    ) : null,
+  }
+}
 
 function MarcoAcceso({ titulo, subtitulo, children }: { titulo: string; subtitulo: string; children: ReactNode }) {
   return (
@@ -34,8 +56,8 @@ export function PaginaLogin() {
   const [recordarme, setRecordarme] = useState(false)
   const [errores, setErrores] = useState<{ correo?: string; contrasena?: string }>({})
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'info'; texto: string } | null>(null)
-
   const [enviando, setEnviando] = useState(false)
+  const humano = useVerificacionHumana()
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
@@ -46,11 +68,16 @@ export function PaginaLogin() {
     setErrores(nuevos)
     setMensaje(null)
     if (Object.keys(nuevos).length) return
+    if (!humano.lista) {
+      setMensaje({ tipo: 'error', texto: 'Completa la verificación de seguridad antes de ingresar.' })
+      return
+    }
     setEnviando(true)
     try {
-      await ingresar(correo, contrasena, recordarme)
+      await ingresar(correo, contrasena, recordarme, humano.token || undefined)
       irA('inicio')
     } catch (error) {
+      humano.reiniciar()
       setMensaje({ tipo: 'error', texto: error instanceof ErrorAuth ? error.message : 'No se pudo iniciar sesión.' })
     } finally {
       setEnviando(false)
@@ -73,8 +100,9 @@ export function PaginaLogin() {
             ¿Olvidaste tu contraseña?
           </button>
         </div>
+        {humano.widget}
         {mensaje && <Aviso tipo={mensaje.tipo}>{mensaje.texto}</Aviso>}
-        <button className="primary-button w-full" type="submit" disabled={enviando}>{enviando ? 'Ingresando…' : 'Ingresar'}</button>
+        <button className="primary-button w-full" type="submit" disabled={enviando || !humano.lista}>{enviando ? 'Ingresando…' : 'Ingresar'}</button>
       </form>
       <p className="auth-switch">¿No tienes cuenta? <a href="#registro">Crear una cuenta</a></p>
       {AUTH_SIMULADA && (
@@ -96,6 +124,7 @@ export function PaginaRegistro() {
   const [mensaje, setMensaje] = useState<{ tipo: 'error' | 'ok'; texto: string } | null>(null)
   const cambiar = (campo: keyof typeof datos) => (e: { target: { value: string } }) => setDatos({ ...datos, [campo]: e.target.value })
   const minimo = AUTH_SIMULADA ? 8 : 12 // el backend exige 12 caracteres
+  const humano = useVerificacionHumana()
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
@@ -109,11 +138,17 @@ export function PaginaRegistro() {
     setErrores(nuevos)
     setMensaje(null)
     if (Object.keys(nuevos).length) return
+    if (!humano.lista) {
+      setMensaje({ tipo: 'error', texto: 'Completa la verificación de seguridad antes de crear la cuenta.' })
+      return
+    }
     try {
-      const aviso = await registrar(datos.nombre, datos.correo, datos.contrasena)
+      const aviso = await registrar(datos.nombre, datos.correo, datos.contrasena, humano.token || undefined)
+      humano.reiniciar()
       if (aviso) setMensaje({ tipo: 'ok', texto: aviso })
       else irA('inicio')
     } catch (error) {
+      humano.reiniciar()
       setMensaje({ tipo: 'error', texto: error instanceof ErrorAuth ? error.message : 'No se pudo crear la cuenta.' })
     }
   }
@@ -127,8 +162,9 @@ export function PaginaRegistro() {
           error={errores.contrasena} ayuda={`Mínimo ${minimo} caracteres, con letras y números.`} />
         <CampoTexto etiqueta="Confirmar contraseña" type="password" autoComplete="new-password" value={datos.confirmacion}
           onChange={cambiar('confirmacion')} error={errores.confirmacion} />
+        {humano.widget}
         {mensaje && <Aviso tipo={mensaje.tipo}>{mensaje.texto}</Aviso>}
-        <button className="primary-button w-full" type="submit">Crear cuenta</button>
+        <button className="primary-button w-full" type="submit" disabled={!humano.lista}>Crear cuenta</button>
       </form>
       <p className="auth-switch">¿Ya tienes cuenta? <a href="#login">Iniciar sesión</a></p>
     </MarcoAcceso>

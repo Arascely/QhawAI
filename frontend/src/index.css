@@ -113,6 +113,14 @@
   .map-capas button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; color: #4f5d48; }
   .map-capas button[aria-pressed=true] { background: #3e6b48; color: #fff; }
   .map-capas button:disabled { color: #9a948a; cursor: not-allowed; }
+  .selector-modelo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .selector-modelo-titulo { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--muted); }
+  .selector-modelo-opciones { display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 3px; background: #f4eddf; border: 1px solid #d9d6c6; border-radius: 8px; }
+  .selector-modelo-opciones button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px; border-radius: 6px; font-size: 14px; font-weight: 600; color: #4f5d48; }
+  .selector-modelo-opciones button[aria-pressed=true] { background: #3e6b48; color: #fff; }
+  .selector-modelo-opciones button:disabled { color: #9a948a; cursor: not-allowed; }
+  .selector-modelo-nota { display: inline-flex; align-items: center; gap: 4px; color: #6f625a; font-size: 13px; }
+  .selector-modelo-error { color: #9b2c2c; font-size: 13px; }
   .map-mejora { position: absolute; z-index: 1000; top: 54px; right: 10px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; background: #fbf7eef2; color: #6f625a; border: 1px solid #d9d6c6; border-radius: 6px; font-size: 12px; }
   .mapa-leaflet .leaflet-control-attribution { font-size: 10px; max-width: 70%; }
   /* Sombra bajo el borde blanco: se lee sobre el satélite y sobre el mapa claro de OSM. */
@@ -314,3 +322,6 @@
 .escenarios { border-top: 1px dashed var(--edge, #e8ddca); padding-top: 0.75rem; }
 .escenarios h3 { font-weight: 600; }
 .escenarios ul { margin: 0.25rem 0; }
+
+/* Cloudflare Turnstile en login y registro */
+.auth-turnstile { display: flex; justify-content: center; min-height: 65px; }

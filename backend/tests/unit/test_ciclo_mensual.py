@@ -112,6 +112,17 @@ def _estandar(c):
     return c.repos.modelos.asignaciones()["estandar"]
 
 
+def test_ml_service_reiniciado_se_resincroniza_antes_de_predecir(hasta_enero):
+    """Tras reiniciarse, el ml-service carga el modelo de su variable de entorno: el backend
+    vuelve a cargar el asignado en la base de datos en lugar de fallar con 422/409."""
+    c = hasta_enero
+    predictor = c.repos.predictores["estandar"]
+    predictor.version = "ejemplo-del-entorno"
+    resultados = c.modelos_servicio.generar()
+    assert predictor.version == _estandar(c).version
+    assert any(r.generadas for r in resultados)
+
+
 def test_predice_t1_y_escenarios_t2_t3(hasta_enero):
     c = hasta_enero
     modelo = _estandar(c)
@@ -211,6 +222,31 @@ def test_reentrenar_activa_solo_si_f1_no_es_menor():
     r2 = c.modelos_servicio.reentrenar(None)
     assert r2["activado"] and r2["version"] != r["version"]
     assert _estandar(c).version == r2["version"]
+
+
+def test_reentrenar_ranura_de_pago_usa_random_forest_y_no_toca_la_estandar():
+    c = contenedor_prueba()
+    preparar_modelos(c)
+    cargar(c, csv_sintetico(c, hasta=date(2026, 1, 31)))
+    predictor = c.repos.predictores["estandar"]
+    estandar, mejor = _estandar(c).version, c.repos.modelos.asignaciones()["mejor"].version
+    sin_metricas = c.modelos_servicio.reentrenar(None, "mejor")
+    assert not sin_metricas["activado"] and "F1 en prueba registrado" in sin_metricas["motivo"]
+    c.repos.modelos.versiones[mejor].metricas = {"f1_prueba": 0.579}  # como el registro real
+
+    predictor.f1_candidato = 0.10  # peor que el F1 registrado del activo de «mejor» (0,579)
+    r = c.modelos_servicio.reentrenar(None, "mejor")
+    assert r["ranura"] == "mejor" and r["algoritmo"] == "Random Forest" and not r["activado"]
+    assert c.repos.modelos.asignaciones()["mejor"].version == mejor
+
+    predictor.f1_candidato = 0.70
+    r2 = c.modelos_servicio.reentrenar(None, "mejor")
+    assert r2["activado"]
+    assert c.repos.modelos.asignaciones()["mejor"].version == r2["version"]
+    assert _estandar(c).version == estandar  # la ranura estándar no cambia
+
+    with pytest.raises(ErrorValidacion):
+        c.modelos_servicio.reentrenar(None, "otra")
 
 
 def test_dataset_de_reentrenamiento_tiene_las_17_variables():

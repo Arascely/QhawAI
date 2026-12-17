@@ -84,8 +84,21 @@ def serie_spi_completa(
 # ── Predicciones ──
 @router.get("/predicciones", tags=["predicciones"], dependencies=[Depends(publica)])
 def predicciones_mes(
-    request: Request, fecha: MesQuery = None, c: Contenedor = Depends(contenedor)
+    request: Request,
+    fecha: MesQuery = None,
+    ranura: Annotated[Literal["estandar", "mejor"], Query()] = "estandar",
+    principal: Principal | None = Depends(publica),
+    c: Contenedor = Depends(contenedor),
 ) -> Response:
+    """Pronóstico del mes. `estandar` es público (cacheable en el CDN); `mejor` (Random Forest)
+    exige un plan con la capacidad modelo_mejor y la respuesta es privada."""
+    if ranura == "mejor":
+        if principal is None or not principal.ve_modelo_mejor:
+            raise Prohibido(
+                "el modelo Random Forest requiere el plan Agricultor Pro o Empresa",
+                tipo="plan-insuficiente",
+            )
+        return respuesta_json(request, c.consultas.predicciones_mes(_mes(fecha), "mejor"), PRIVADO)
     return respuesta_json(
         request, c.consultas.predicciones_mes(_mes(fecha), "estandar"), PUBLICO_DATOS
     )

@@ -101,6 +101,22 @@ def test_predicciones_publicas(entorno):
     assert cliente.get("/predicciones?fecha=1999-01").json()["predicciones"] == []
 
 
+def test_predicciones_del_modelo_de_pago_solo_con_plan(entorno):
+    _, cliente, h = entorno
+    assert cliente.get("/predicciones?ranura=mejor").status_code == 403
+    for plan in ("gratis", "basico"):
+        r = cliente.get("/predicciones?ranura=mejor", headers=h[plan])
+        assert r.status_code == 403 and r.json()["type"].endswith("plan-insuficiente")
+    for plan in ("pro", "empresa", "owner"):
+        r = cliente.get("/predicciones?ranura=mejor", headers=h[plan])
+        assert r.status_code == 200 and r.json()["ranura"] == "mejor"
+        assert r.json()["modelo_version"] == "ejemplo-logistica"
+        assert "private" in r.headers["cache-control"]
+    publica = cliente.get("/predicciones").json()
+    assert publica["modelo_version"] == "ejemplo-arbol" and "umbral" in publica
+    assert cliente.get("/predicciones?ranura=otra").status_code == 422
+
+
 def test_mapa_publico(entorno):
     _, cliente, _ = entorno
     prov = cliente.get("/mapa/provincias")

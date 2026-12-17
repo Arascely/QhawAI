@@ -72,12 +72,14 @@ def activar_modelo(
 
 @router.post("/modelos/reentrenar")
 def reentrenar_modelo(
+    ranura: Annotated[Literal["estandar", "mejor"], Query()] = "estandar",
     principal: Principal = Depends(requiere(Scope.MODELOS_GESTIONAR)),
     c: Contenedor = Depends(contenedor),
 ) -> dict:
-    """Botón del admin (nunca automático): entrena un candidato y lo activa solo si su F1 en
-    prueba 2020-2025 no es menor que el del modelo activo."""
-    return c.modelos_servicio.reentrenar(principal.usuario_id)
+    """Botón del admin (nunca automático): entrena un candidato para la ranura (estandar: el
+    mejor en validación; mejor: Random Forest) y lo activa solo si su F1 en prueba 2020-2025 no
+    es menor que el del modelo activo de esa ranura."""
+    return c.modelos_servicio.reentrenar(principal.usuario_id, ranura)
 
 
 @router.get("/modelo")

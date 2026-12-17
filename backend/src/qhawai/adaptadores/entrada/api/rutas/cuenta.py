@@ -25,6 +25,7 @@ class Registro(BaseModel):
     password: str = Field(min_length=12, max_length=128)
     nombre: str = Field(min_length=1, max_length=120)
     rol: Literal["agricultor", "empresa"]
+    turnstile_token: str | None = Field(default=None, max_length=2048)
 
 
 class TokenVerificacion(BaseModel):
@@ -118,7 +119,9 @@ def _perfil(c: Contenedor, usuario_id: uuid.UUID) -> Perfil:
 def registrarse(
     datos: Registro, c: Contenedor = Depends(contenedor), ip_cliente: str = Depends(ip)
 ) -> dict:
-    c.auth.registrar(datos.email, datos.password, datos.nombre, datos.rol, ip_cliente)
+    c.auth.registrar(
+        datos.email, datos.password, datos.nombre, datos.rol, ip_cliente, datos.turnstile_token
+    )
     return {"detalle": "Si el email es válido, recibirás un mensaje para verificar tu cuenta."}
 
 
@@ -143,10 +146,13 @@ def iniciar_sesion(
     respuesta: Response,
     username: Annotated[str, Form(max_length=160)],
     password: Annotated[str, Form(max_length=128)],
+    cf_turnstile_response: Annotated[
+        str | None, Form(alias="cf-turnstile-response", max_length=2048)
+    ] = None,
     c: Contenedor = Depends(contenedor),
     ip_cliente: str = Depends(ip),
 ) -> Token:
-    sesion = c.auth.iniciar_sesion(username, password, ip_cliente)
+    sesion = c.auth.iniciar_sesion(username, password, ip_cliente, cf_turnstile_response)
     return _responder_sesion(sesion, respuesta, c)
 
 

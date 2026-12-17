@@ -11,6 +11,7 @@ from datetime import date
 from qhawai_features.mes import Mes
 from qhawai_features.spi import categoria_spi
 
+from qhawai.aplicacion.casos_uso.metricas_modelo import f1_prueba
 from qhawai.aplicacion.casos_uso.pipeline import PREFIJO_CACHE
 from qhawai.aplicacion.puertos import CachePort, EstacionRepository
 from qhawai.aplicacion.puertos_datos import (
@@ -173,10 +174,14 @@ class ServicioConsultas:
                 s for s in self.predicciones.escenarios(modelo.id)
                 if bases.get(s.estacion_id) == s.fecha_base
             ]  # fmt: skip
+            version = self.modelos.por_version(modelo.version)
             return {
                 "fecha_objetivo": str(objetivo),
                 "ranura": ranura,
                 "modelo_version": modelo.version,
+                "algoritmo": version.algoritmo if version else None,
+                "umbral": modelo.umbral,
+                "f1_prueba": f1_prueba(version),
                 "enso": _enso(preds[0]) if preds else None,
                 "predicciones": [_prediccion(p, ranura, nombres.get(p.estacion_id)) for p in preds],
                 # t+2 y t+3: escenario con lluvia climatológica, NO es una predicción del modelo.

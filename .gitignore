@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+.env.example
+.env.example.local
 *.pem
 *.key
 *.p12
@@ -70,6 +72,7 @@ frontend/playwright-report/
 frontend/blob-report/
 frontend/playwright/.cache/
 npm-debug.log*
+frontend/.env.local
 
 # ── Registros, editor y sistema operativo ────────────────────────────
 *.log

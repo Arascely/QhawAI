@@ -95,8 +95,13 @@ def entrenar(
     modelos_dir: Path,
     activo: Any | None = None,
     umbral_activo: float | None = None,
+    familia: str | None = None,
 ) -> dict[str, Any]:
-    """Entrena, guarda `{version}.pkl` + `{version}.json` y compara con el modelo activo en prueba."""
+    """Entrena, guarda `{version}.pkl` + `{version}.json` y compara con el modelo activo en prueba.
+
+    `familia` fija el algoritmo (p. ej. "random_forest" para la ranura de pago); sin ella se
+    elige la familia con mejor F1 en validación, como en el notebook.
+    """
     import joblib
     import numpy as np
     import sklearn
@@ -107,6 +112,8 @@ def entrenar(
     from sklearn.pipeline import Pipeline
     from sklearn.preprocessing import StandardScaler
 
+    if familia is not None and familia not in NOMBRES:
+        raise ValueError(f"familia desconocida: {familia!r}")
     if not PATRON_VERSION.fullmatch(version):
         raise ValueError(f"versión inválida: {version!r}")
     if (modelos_dir / f"{version}.pkl").exists() or (modelos_dir / f"{version}.json").exists():
@@ -125,7 +132,10 @@ def entrenar(
         ("imputer", SimpleImputer(strategy="median")), ("scaler", StandardScaler())]), list(variables))])  # fmt: skip
     umbrales = np.round(np.arange(0.10, 0.90, 0.05), 2)
     elegidos: dict[str, dict[str, Any]] = {}
-    for familia, modelos in _candidatos().items():
+    candidatos = _candidatos()
+    if familia is not None:
+        candidatos = {familia: candidatos[familia]}
+    for nombre_familia, modelos in candidatos.items():
         mejor: dict[str, Any] | None = None
         for modelo in modelos:
             pipe = Pipeline([("preprocessor", clone(preprocesador)), ("model", clone(modelo))])
@@ -135,7 +145,7 @@ def entrenar(
                 f1 = f1_score(y["validacion"], (p_val >= u).astype(int))
                 if mejor is None or f1 > mejor["f1_validacion"]:
                     mejor = {"pipe": pipe, "umbral": float(u), "f1_validacion": float(f1)}
-        elegidos[familia] = mejor  # type: ignore[assignment]
+        elegidos[nombre_familia] = mejor  # type: ignore[assignment]
     final = max(elegidos, key=lambda k: elegidos[k]["f1_validacion"])
     pipe, umbral = elegidos[final]["pipe"], elegidos[final]["umbral"]
 

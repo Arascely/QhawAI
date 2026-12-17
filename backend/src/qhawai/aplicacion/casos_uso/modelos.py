@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from qhawai_features.mes import Mes
 from qhawai_features.variables_modelo import VARIABLES_MODELO
 
-from qhawai.aplicacion.casos_uso.pipeline import cargar_region
+from qhawai.aplicacion.casos_uso.metricas_modelo import f1_prueba
+from qhawai.aplicacion.casos_uso.pipeline import cargar_region, sincronizar_predictor
 from qhawai.aplicacion.puertos import EstacionRepository, RelojPort
 from qhawai.aplicacion.puertos_datos import (
     FilaEntrenamiento,
@@ -31,6 +32,9 @@ from qhawai.dominio.errores import (
 PATRON_VERSION = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 PATRON_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 RANURAS = ("estandar", "mejor")
+# Algoritmo que se entrena para cada ranura (ADR-37): la de pago usa Random Forest; la estándar
+# elige la familia con mejor F1 en validación, como el notebook (hoy, el árbol de decisión).
+FAMILIA_POR_RANURA: dict[str, str | None] = {"estandar": None, "mejor": "random_forest"}
 UMBRAL_SEQUIA_SPI = -1.0
 INICIO_MESES_NUEVOS = Mes(2026, 1)  # primer mes posterior al histórico 1993-2025
 
@@ -154,14 +158,25 @@ class ServicioModelos:
         ]
         return f"v{max(numeros, default=0) + 1}"
 
-    def reentrenar(self, usuario_id: uuid.UUID | None) -> dict[str, object]:
-        """Entrena un candidato y lo activa SOLO si su F1 en prueba (2020-2025) no es menor."""
+    def reentrenar(
+        self, usuario_id: uuid.UUID | None, ranura: str = "estandar"
+    ) -> dict[str, object]:
+        """Entrena un candidato para la ranura y lo activa SOLO en ella, y solo si su F1 en
+        prueba (2020-2025) no es menor que el del modelo activo de esa ranura."""
+        if ranura not in FAMILIA_POR_RANURA:
+            raise ErrorValidacion("ranura inválida")
         filas = self.dataset()
         if not filas:
             raise ErrorValidacion("no hay datos suficientes para entrenar", tipo="sin-datos")
-        activo = self.modelos.asignaciones().get("estandar")
+        activo = self.modelos.asignaciones().get(ranura)
+        estandar = self.modelos.asignaciones().get("estandar")
+        if estandar is not None:  # ml-estandar compara el candidato con el modelo que tenga cargado
+            sincronizar_predictor(self.predictores["estandar"], self.modelos, estandar)
         version = self._siguiente_version()
-        resultado = self.predictores["estandar"].entrenar(version, VARIABLES_MODELO, filas)
+        # Siempre entrena ml-estandar: es el único contenedor con el volumen de modelos escribible.
+        resultado = self.predictores["estandar"].entrenar(
+            version, VARIABLES_MODELO, filas, familia=FAMILIA_POR_RANURA[ranura]
+        )
         candidata = self.registrar(
             version, resultado["sha256_artefacto"], resultado["sha256_metadatos"], usuario_id
         )
@@ -171,23 +186,22 @@ class ServicioModelos:
             version, resultado["algoritmo"], resultado["umbral"], VARIABLES_MODELO, metricas
         )
         f1_nuevo = resultado["metricas"]["prueba"]["f1"]
-        f1_activo = (resultado.get("metricas_activo_prueba") or {}).get("f1")
+        if ranura == "estandar":  # ml-estandar evaluó el modelo activo con los mismos datos
+            f1_activo = (resultado.get("metricas_activo_prueba") or {}).get("f1")
+        else:  # en la otra ranura se usa el F1 en prueba que quedó registrado del activo
+            f1_activo = f1_prueba(self.modelos.por_version(activo.version)) if activo else None
         if activo is None:
             decision, motivo = True, "no había modelo activo"
         elif f1_activo is None:
-            decision, motivo = False, "el modelo activo usa otras variables: no se puede comparar"
+            decision = False
+            motivo = ("el modelo activo usa otras variables: no se puede comparar" if ranura == "estandar"
+                      else f"{activo.version} no tiene F1 en prueba registrado: no se puede comparar")  # fmt: skip
         else:
             decision = f1_nuevo >= f1_activo
             motivo = (f"F1 en prueba {f1_nuevo:.3f} ≥ {f1_activo:.3f} del activo" if decision
                       else f"F1 en prueba {f1_nuevo:.3f} < {f1_activo:.3f} del activo: se mantiene {activo.version}")  # fmt: skip
         if decision:
-            ranuras = [
-                r for r, m in self.modelos.asignaciones().items() if activo and m.id == activo.id
-            ]
-            for i, ranura in enumerate(ranuras or ["estandar"]):
-                self.activar(
-                    version, ranura, usuario_id, regenerar=i == len(ranuras or ["estandar"]) - 1
-                )
+            self.activar(version, ranura, usuario_id, regenerar=True)
         return {
             "version": version,
             "algoritmo": resultado["algoritmo"],
@@ -195,6 +209,7 @@ class ServicioModelos:
             "metricas": resultado["metricas"],
             "activo_anterior": activo.version if activo else None,
             "metricas_activo_prueba": resultado.get("metricas_activo_prueba"),
+            "ranura": ranura,
             "activado": decision,
             "motivo": motivo,
             "filas": resultado.get("filas"),

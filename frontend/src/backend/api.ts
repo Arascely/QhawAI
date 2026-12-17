@@ -40,8 +40,10 @@ export interface Token {
   scope: string;
 }
 
-export function iniciarSesion(email: string, password: string): Promise<Token> {
-  return api<Token>('/auth/token', { method: 'POST', body: new URLSearchParams({ username: email, password }) });
+export function iniciarSesion(email: string, password: string, tokenHumano?: string): Promise<Token> {
+  const cuerpo = new URLSearchParams({ username: email, password });
+  if (tokenHumano) cuerpo.set('cf-turnstile-response', tokenHumano);
+  return api<Token>('/auth/token', { method: 'POST', body: cuerpo });
 }
 
 // El refresh token rota en cada uso y reusarlo revoca toda la sesión (detección de robo, M1).

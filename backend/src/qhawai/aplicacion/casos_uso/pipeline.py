@@ -165,6 +165,23 @@ def variables_requeridas(canonicas: Sequence[str]) -> list[str]:
     return nombres
 
 
+def sincronizar_predictor(
+    predictor: PredictorPort, modelos: ModeloRepository, asignado: ModeloAsignado
+) -> None:
+    """Si el ml-service se reinició, vuelve con el modelo de su variable de entorno: se recarga el
+    asignado en la base de datos (el ml-service verifica sus SHA-256 antes de cargarlo, SEG-01)."""
+    cargado = predictor.info()
+    if (cargado.version, cargado.sha256_artefacto) == (asignado.version, asignado.sha256_artefacto):
+        return
+    registrada = modelos.por_version(asignado.version)
+    if registrada is None:
+        raise Conflicto(
+            f"la versión {asignado.version} no está registrada", tipo="modelo-desincronizado"
+        )
+    log.info("ml-service con %s; se recarga %s", cargado.version, asignado.version)
+    predictor.recargar(registrada.version, registrada.sha256_artefacto, registrada.sha256_metadatos)
+
+
 @dataclass
 class GenerarPredicciones:
     estaciones: EstacionRepository
@@ -273,6 +290,7 @@ class GenerarPredicciones:
 
         if not instancias:
             return resultado, []
+        sincronizar_predictor(self.predictores[ranura], self.modelos, modelo)
         respuesta = self.predictores[ranura].predecir(instancias)
         if respuesta.modelo_version != modelo.version:
             raise Conflicto(

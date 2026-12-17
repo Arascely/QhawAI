@@ -1,6 +1,6 @@
 // Datos operativos desde el backend (modo API): estaciones, predicción del último mes con sus
 // escenarios t+2/t+3, meses nuevos verificados, carga de CSV y reentrenamiento (admin).
-import { incorporarDatosApi, type Escenario } from '../data/fuente'
+import { hayModeloMejor, incorporarDatosApi, incorporarModeloMejor, usarRanura, type Escenario } from '../data/fuente'
 import type { Estacion, Prediccion } from '../data/tipos'
 import { api } from './api'
 
@@ -34,6 +34,9 @@ interface PrediccionApi {
 interface PrediccionesMes {
   fecha_objetivo: string | null
   modelo_version: string | null
+  algoritmo?: string | null
+  umbral?: number
+  f1_prueba?: number | null
   predicciones: PrediccionApi[]
   escenarios: PrediccionApi[]
 }
@@ -73,6 +76,10 @@ export interface Desempeno {
 
 export const obtenerDesempeno = () => api<Desempeno>('/desempeno')
 
+// Se guardan al leer /estaciones para traducir los pronósticos del modelo de pago.
+let codigoPorId = new Map<number, string>()
+let ultimoSpi = new Map<string, { fecha: string; valor: number } | null>()
+
 /** Lee del backend lo necesario para las páginas de consulta. */
 export async function cargarDatosApi(): Promise<{ estaciones: Estacion[]; predicciones: Prediccion[]; escenarios: Escenario[]; modeloVersion: string | null }> {
   const [geo, mes, desempeno] = await Promise.all([
@@ -81,7 +88,9 @@ export async function cargarDatosApi(): Promise<{ estaciones: Estacion[]; predic
     obtenerDesempeno().catch(() => null),
   ])
   const codigo = new Map(geo.features.map(f => [f.id, f.properties.codigo]))
+  codigoPorId = codigo
   const spi = new Map(geo.features.map(f => [f.properties.codigo, f.properties.ultimo_spi]))
+  ultimoSpi = spi
   const estaciones: Estacion[] = geo.features.map(f => ({
     codigo: f.properties.codigo, nombre: f.properties.nombre, provincia: f.properties.provincia,
     distrito: f.properties.distrito, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
@@ -107,6 +116,27 @@ export async function cargarDatosApi(): Promise<{ estaciones: Estacion[]; predic
     mesObjetivo: p.fecha_objetivo, horizonte: p.horizonte as 2 | 3, probabilidad: p.probabilidad_modelo,
   }))
   return { estaciones, predicciones, escenarios, modeloVersion: mes.modelo_version }
+}
+
+/** Pronóstico del modelo de pago (Random Forest, ranura «mejor»). El backend exige el plan. */
+export async function cargarModeloMejor(): Promise<void> {
+  const mes = await api<PrediccionesMes>('/predicciones?ranura=mejor')
+  const cod = (id: number) => codigoPorId.get(id) ?? String(id)
+  const spiDe = (c: string, mesBase: string) => {
+    const ultimo = ultimoSpi.get(c)
+    return ultimo && ultimo.fecha === mesBase ? ultimo.valor : null
+  }
+  incorporarModeloMejor({
+    nombre: mes.algoritmo ?? 'Random Forest',
+    umbral: mes.umbral ?? 0.5,
+    version: mes.modelo_version,
+    f1Prueba: mes.f1_prueba ?? null,
+    predicciones: mes.predicciones.map(p => ({ codigo: cod(p.estacion_id), mesObjetivo: p.fecha_objetivo,
+      probabilidad: p.probabilidad_modelo, observado: p.sequia_real, spi3: spiDe(cod(p.estacion_id), p.fecha_base),
+      conjunto: 'pronostico' })),
+    escenarios: mes.escenarios.map(p => ({ codigo: cod(p.estacion_id), fechaBase: p.fecha_base, mesObjetivo: p.fecha_objetivo,
+      horizonte: p.horizonte as 2 | 3, probabilidad: p.probabilidad_modelo })),
+  })
 }
 
 // ── Administración ──
@@ -164,12 +194,15 @@ export interface ResultadoReentreno {
   motivo: string
 }
 
-export const reentrenar = () => api<ResultadoReentreno>('/admin/modelos/reentrenar', { method: 'POST' })
+export const reentrenar = (ranura: 'estandar' | 'mejor' = 'estandar') =>
+  api<ResultadoReentreno>(`/admin/modelos/reentrenar?ranura=${ranura}`, { method: 'POST' })
 
 export const EVENTO_DATOS = 'qhawai:datos'
 
 /** Vuelve a leer el backend y avisa a la app para que se redibuje (tras login o una carga). */
 export async function actualizarDatos(): Promise<void> {
   incorporarDatosApi(await cargarDatosApi())
+  // Si ya se había leído el Random Forest, se refresca también (p. ej. tras una carga de CSV).
+  if (hayModeloMejor()) await cargarModeloMejor().catch(() => usarRanura('estandar'))
   window.dispatchEvent(new Event(EVENTO_DATOS))
 }

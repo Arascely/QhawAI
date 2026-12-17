@@ -45,6 +45,7 @@ guardar contraseñas.** Para contraseñas se usa una función de derivación len
 | SEG-37 | Sin fugas por la caché. | Una URL = una variante; `private, no-store` en rutas autenticadas; bypass en Cloudflare y Varnish con `Authorization` o `X-API-Key`. |
 | SEG-38 | TLS de extremo a extremo. | Cloudflare Full (strict) + Tunnel (u Origin CA); HSTS. |
 | SEG-39 | Datos geográficos íntegros. | SHA-256 del shapefile verificado antes de cargarlo. |
+| SEG-40 | Anti-bots en login y registro. | Cloudflare Turnstile (modo *Managed*): el frontend envía el token (`cf-turnstile-response` en el login, `turnstile_token` en el registro) y el backend lo valida en `siteverify` con la IP del cliente **antes** de Argon2 y después del rate limit. Falla cerrada (503) si Cloudflare no responde. Se activa con `TURNSTILE_SECRETO`; la secret key nunca llega al frontend. ADR-39. |
 
 ## 2. Repositorio y cadena de suministro
 
@@ -60,5 +61,3 @@ guardar contraseñas.** Para contraseñas se usa una función de derivación len
 | SEG-27 | **SECURITY.md**. | Versiones soportadas, cómo reportar (GitHub *Private vulnerability reporting*), plazo de respuesta. |
 | SEG-28 | **Análisis en CI.** | `pip-audit` sobre los lockfiles y `trivy` sobre las imágenes construidas (falla en CRITICAL). |
 
-> SEG-20, SEG-21 y SEG-26 son **ajustes de GitHub/git** que no viven en el código: se dejan
-> documentados y con un script, y el dueño del repositorio debe aplicarlos.

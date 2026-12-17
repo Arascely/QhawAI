@@ -70,6 +70,8 @@ class Configuracion(BaseSettings):
     # Cloudflare
     cf_api_token: str = ""
     cf_zona_id: str = ""
+    # Turnstile (anti-bots en login y registro); vacío = desactivado
+    turnstile_secreto: str = ""
 
     @field_validator("jwt_secreto")
     @classmethod

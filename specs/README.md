@@ -17,6 +17,7 @@ actualiza la spec (vía PR) y luego el código.
 | [04-decisiones.md](04-decisiones.md) | Decisiones de arquitectura (ADR) y supuestos pendientes |
 | [05-trazabilidad.md](05-trazabilidad.md) | Matriz RF ↔ CU ↔ endpoint ↔ prueba |
 | [06-seguridad.md](06-seguridad.md) | Requisitos de seguridad de la aplicación y de la cadena de suministro |
+| [07-arquitectura.md](07-arquitectura.md) | C4 (contexto, contenedores, componentes), capas hexagonales y modelo de dominio |
 | [openapi/backend.yaml](openapi/backend.yaml) | Contrato OpenAPI 3.1 de la API principal |
 | [openapi/ml-service.yaml](openapi/ml-service.yaml) | Contrato OpenAPI 3.1 del servicio de inferencia |
 

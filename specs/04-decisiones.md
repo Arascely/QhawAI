@@ -243,6 +243,56 @@ por proceso), no de una consulta por solicitud. Las API keys tienen además una 
   SHA-256 en `ml-service/models/README.md`). El frontend sigue mostrando la evaluación del notebook
   (`resultados_modelo.json`), que coincide con la de v1.
 
+## ADR-37 Random Forest en la ranura `mejor` y selector de modelo — Aceptada (2026-12-17)
+- **Contexto:** las dos ranuras servían el mismo árbol (v1), así que Agricultor Pro y Empresa no
+  veían nada distinto. Griss eligió el Random Forest (extensión del notebook) para los planes de pago.
+- **Decisión:**
+  - El ml-service acepta `familia` (`logistica`, `arbol`, `random_forest`) al entrenar; sin ella
+    elige la mejor por F1 en validación, como antes.
+  - `POST /admin/modelos/reentrenar?ranura=mejor` entrena siempre en `ml-estandar` (único con volumen
+    escribible) con `familia=random_forest` y solo activa la versión en la ranura pedida si su F1 en
+    prueba no es menor que el del activo de esa ranura. La ranura `estandar` no se toca.
+  - `GET /predicciones?ranura=mejor` exige `modelo:mejor` (403 `plan-insuficiente`) y responde
+    `private`; la respuesta incluye `algoritmo`, `umbral` y `f1_prueba`.
+  - En el frontend, Inicio y Predicción tienen un selector «Árbol de decisión / Random Forest».
+    En Gratis y Agricultor Básico el botón RF aparece **bloqueado** con candado; en modo demo no hay RF.
+- **Resultado honesto:** con scikit-learn 1.9.1 el RF (v5) obtiene en prueba F1 **0,611**, ROC-AUC
+  **0,931**, recall 0,663, precisión 0,567, umbral 0,70. El notebook (1.6.1) daba F1 0,637: mismos
+  datos y misma grilla, cambia la implementación del bosque. **No supera al árbol (0,635) ni a la
+  persistencia (0,612) en F1**, pero sí tiene el mejor ROC-AUC (ordena mejor el riesgo). Por eso no se
+  activó solo: el owner lo activó a mano (`POST /admin/modelos/v5/activar?ranura=mejor`). Se revierte
+  activando v1 en `mejor`.
+- **Consecuencias:** el RF solo tiene el pronóstico vigente; los históricos siguen siendo del árbol.
+
+## ADR-38 Correcciones de operación (2026-12-16/17) — Aceptada
+- **ml-service reiniciado:** tras un `docker compose up --build`, `ml-estandar` cargaba el modelo de
+  ejemplo del `.env` y activar v2–v5 fallaba con 502. Ahora `sincronizar_predictor` compara versión y
+  SHA-256 del ml-service con la asignación en BD y lo recarga antes de predecir o entrenar.
+- **SQLAlchemy 2.1:** `INSERT … ON CONFLICT DO NOTHING` devuelve `rowcount = -1`; el webhook simulado
+  quedaba como «duplicado». Se usa `RETURNING` explícito.
+- **JSONB doblemente codificado:** `cast(str, JSONB)` guardaba un texto JSON dentro de JSON; las capas
+  del mapa salían vacías. Se usa `cast(literal(x, Text()), JSONB)`.
+- **Frontend en contenedor:** imagen nginx-unprivileged (puerto 8080) y servicio `cloudflared` con IP
+  fija `172.30.0.250`, único proxy confiable; ambos en el perfil `prod`.
+- **PostgreSQL:** puerto del host configurable (`POSTGRES_PUERTO_HOST`, para convivir con un Postgres
+  local en 5432) y healthcheck por TCP (`pg_isready -h 127.0.0.1`) para que el migrador no arranque
+  durante la inicialización.
+
+## ADR-39 Cloudflare Turnstile en login y registro — Aceptada (2026-12-17)
+- **Contexto:** el login y el registro son públicos; el rate limit (SEG-35) frena por IP, pero no
+  distingue personas de bots que rotan IPs.
+- **Decisión:** widget Turnstile (modo *Managed*) en las pantallas de login y registro
+  (`@marsidev/react-turnstile` 1.7.0, versión fija). El backend valida el token con
+  `siteverify` mediante el puerto `VerificadorHumanoPort` (adaptador `adaptadores/salida/turnstile.py`),
+  después del rate limit y antes de verificar la contraseña. Es **opcional por configuración**:
+  sin `TURNSTILE_SECRETO` no se exige (pruebas, CI, modo demo); sin `VITE_TURNSTILE_SITE_KEY` /
+  `TURNSTILE_SITE_KEY` el widget no aparece.
+- **Consecuencias:** con Turnstile activo, `/auth/token` ya no se puede usar desde Swagger, curl o
+  scripts sin un token; las integraciones de Empresa usan API keys, que no pasan por el login.
+  Si Cloudflare no responde, el login devuelve 503 (falla cerrada). Las claves de prueba de
+  Cloudflare (`1x00000000000000000000AA` / `1x0000000000000000000000000000000AA`) sirven para
+  desarrollo; en `app.qhawai.site` deben usarse las reales.
+
 ---
 
 ## Supuestos y preguntas abiertas
@@ -263,13 +313,13 @@ por proceso), no de una consulta por solicitud. Las API keys tienen además una 
 | S-12 | `-888` en la precipitación: ¿nulo o 0 (traza)? | ✅ **Confirmado (2026-12-13): `-888` = traza = 0.** Igual que `ml-service/entrenamiento/QhawAI_model.py`; cuadra con los 4 295 meses válidos. `VALOR_888=cero` por defecto (sigue siendo configurable). `MODO_AGREGACION` sigue en `escalar` por defecto (el script usa `sumar`; ver S-9). |
 | S-13 | `anio`/`mes` de `predicciones` en `resultados_modelo.json` | ✅ **Verificado:** es el mes **t**; `spi3` es el SPI-3 de t y `clase_real` la sequía de **t+1** (coincide en todas las filas con SPI-3 de t+1 ≤ −1). En `pronostico_ene2026`, `anio`/`mes` ya es el mes objetivo. `scripts/convertir_resultados.py` lo comprueba en cada conversión. |
 | S-14 | Licencia de las teselas satelitales de Esri para un plan de pago | ⏳ Para el prototipo académico se usa el servicio público con atribución. Antes de cobrar en producción: cuenta ArcGIS Location Platform (API key) o un proveedor con licencia comercial; la URL se cambia en `VITE_TESELAS_SATELITE`. |
-| D-1 | ¿Qué modelo va en la ranura `estandar` (árbol o MLP) y cuál en `mejor` (regresión logística)? ¿Se aprueba un contenedor por ranura (ADR-14)? | ⏳ Supuesto: árbol en `estandar`, LR en `mejor`, dos contenedores. |
+| D-1 | ¿Qué modelo va en cada ranura? | ✅ **Resuelto (2026-12-17):** árbol (v1) en `estandar`, Random Forest (v5) en `mejor`, dos contenedores (ADR-14, ADR-37). |
 | D-2 | ¿Basta con que el visitante vea **provincias + grilla** con el modelo estándar (y probabilidades numéricas por estación)? | ⏳ Supuesto: sí. |
 | D-3 | ¿Básico y Pro incluyen el historial completo **de sus zonas**? | ⏳ Supuesto: sí. |
 | D-4 | ¿Empresa recibe alertas (email, webhook)? | ⏳ Supuesto: no; solo API y PDF. |
 | D-5 | ¿El nivel y las alertas se calculan con `riesgo_ajustado` mientras `es_sequia` sigue siendo la salida pura del modelo? | ⏳ Supuesto: sí (ADR-16). |
 | D-6 | ¿El factor ENSO es único (1,15) o distinto por intensidad? ¿Se incluyen La Niña y "El Niño extraordinario" del ENFEN? | ⏳ Supuesto: 1,15 único, configurable por intensidad; solo los 4 estados pedidos. |
-| D-7 | Origen: ¿dónde corre el backend (VPS, servidor de la universidad, PC) y se aprueba Cloudflare Tunnel? | ⏳ Supuesto: Tunnel. |
-| D-8 | Dominio del prototipo. | ⏳ Pendiente (lo confirma el usuario). |
+| D-7 | Origen: ¿dónde corre el backend y se aprueba Cloudflare Tunnel? | ✅ PC del equipo con Cloudflare Tunnel (ADR-38). |
+| D-8 | Dominio del prototipo. | ✅ `qhawai.site` (`app.` frontend, `api.` backend). |
 | D-9 | Límites distritales: ¿qué archivo exacto de GEO GPS Perú / INEI (año de corte)? | 🟡 **Parcial (2026-12-13):** el equipo entregó `Lim_Departamental.geojson` y `Lim_Distrital.geojson` (INEI vía GEO GPS Perú); SHA-256 en `db/geo/fuentes.sha256`. Ya los usa el mapa del frontend. Falta: año de corte y cargarlos en PostGIS (el cargador espera un shapefile). |
 | D-10 | Radios de confianza (15 / 35 km) y resolución de la grilla (0,05°). | ⏳ Supuesto: esos valores, configurables. |

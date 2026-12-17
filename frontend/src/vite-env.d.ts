@@ -7,4 +7,6 @@ interface ImportMetaEnv {
   readonly VITE_MODO?: 'api' | 'demo'
   /** Origen de la API si no se usa el proxy de Vite (vacío = mismo origen). */
   readonly VITE_API_URL?: string
+  /** Site key pública de Cloudflare Turnstile (vacío = sin verificación anti-bots). */
+  readonly VITE_TURNSTILE_SITE_KEY?: string
 }

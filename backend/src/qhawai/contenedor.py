@@ -14,7 +14,13 @@ from qhawai.adaptadores.salida.transversales import (
     RelojSistema,
 )
 from qhawai.aplicacion.casos_uso.auth import ServicioAuth
-from qhawai.aplicacion.puertos import CachePort, LimitadorPort, NotificacionPort, RelojPort
+from qhawai.aplicacion.puertos import (
+    CachePort,
+    LimitadorPort,
+    NotificacionPort,
+    RelojPort,
+    VerificadorHumanoPort,
+)
 from qhawai.config import Configuracion
 
 
@@ -41,6 +47,14 @@ def _tokens(config: Configuracion) -> JwtHs256:
     return JwtHs256(
         config.jwt_secreto, config.jwt_emisor, config.jwt_audiencia, config.jwt_expira_min
     )
+
+
+def _verificador_humano(config: Configuracion) -> VerificadorHumanoPort | None:
+    if not config.turnstile_secreto:
+        return None
+    from qhawai.adaptadores.salida.turnstile import VerificadorTurnstile
+
+    return VerificadorTurnstile(config.turnstile_secreto)
 
 
 def crear_contenedor(config: Configuracion) -> Contenedor:
@@ -80,6 +94,7 @@ def crear_contenedor(config: Configuracion) -> Contenedor:
         limitador=limitador,
         url_frontend=config.url_frontend,
         refresh_dias=config.refresh_dias,
+        humano=_verificador_humano(config),
     )
     contenedor = Contenedor(config, reloj, cache, limitador, notificador, tokens, auth)
     contenedor.extras["motor"] = motor

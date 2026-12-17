@@ -98,3 +98,19 @@ def test_entrenar_escribe_version_nueva_y_se_puede_cargar(tmp_path):
 
     with pytest.raises(ErrorServicioExterno):
         cliente.entrenar("v-prueba", VARIABLES_MODELO, filas)
+
+
+def test_entrenar_con_familia_fija_para_la_ranura_de_pago(tmp_path):
+    """familia="random_forest" (ranura «mejor»): solo se prueba esa familia (ADR-37)."""
+    import json
+
+    from qhawai_features.variables_modelo import VARIABLES_MODELO
+
+    config = ConfiguracionML(modelos_dir=tmp_path, ml_token_interno="t")
+    cliente = ClienteMLHttp(
+        "http://ml", "t", cliente=TestClient(crear_app(config=config), base_url="http://ml")
+    )
+    r = cliente.entrenar("v-rf", VARIABLES_MODELO, _filas_sinteticas(), familia="random_forest")
+    assert r["algoritmo"] == "Random Forest"
+    metadatos = json.loads((tmp_path / "v-rf.json").read_text(encoding="utf-8"))
+    assert list(metadatos["seleccion"]) == ["Random Forest"]

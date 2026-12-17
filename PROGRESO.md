@@ -1,6 +1,6 @@
 # PROGRESO — QhawAI
 
-Última actualización: 2026-12-14 · Rama de trabajo: `feat/implementacion-base` (sin remoto todavía)
+Última actualización: 2026-12-17 · Rama por defecto: `main` en GitHub (`feat/implementacion-base` también publicada)
 
 ## Bloques
 
@@ -18,7 +18,37 @@
 | 9 | Base visual del frontend (diseño Figma integrado) | ✅ (datos de demostración) |
 | 10 | Frontend «Qhawai»: login simulado, roles, 8 páginas, datos en un solo archivo | ✅ |
 | 11 | Modelo oficial en la app + mapa Leaflet (satélite por plan) + planes por usuario | ✅ |
-| 12 | Ciclo mensual: carga CSV SENAMHI, SPI fijo, verificación, predicción t+1 + escenarios, desempeño real, reentrenamiento; frontend conectado a la API | ✅ (sin probar en PostgreSQL) |
+| 12 | Ciclo mensual: carga CSV SENAMHI, SPI fijo, verificación, predicción t+1 + escenarios, desempeño real, reentrenamiento; frontend conectado a la API | ✅ |
+| 13 | Publicación en `qhawai.site` (Cloudflare Tunnel), Random Forest para planes de pago con selector de modelo, documento de arquitectura | ✅ |
+
+## Bloque 13 — publicación y modelo de pago (2026-12-16/17)
+
+- **Publicado** en `https://app.qhawai.site` (frontend) y `https://api.qhawai.site` (backend) con
+  Cloudflare Tunnel (perfil `prod`: imagen nginx del frontend + `cloudflared`). Probado en celular.
+- **Random Forest en la ranura `mejor`** (ADR-37): v5 entrenada con `reentrenar?ranura=mejor`
+  (`familia=random_forest`). Agricultor Pro y Empresa ven un **selector «Árbol de decisión /
+  Random Forest»** en Inicio y Predicción; en Gratis y Agricultor Básico el botón RF sale bloqueado.
+  `GET /predicciones?ranura=mejor` responde 403 sin el plan.
+- **Resultado honesto:** con scikit-learn 1.9.1 el RF da F1 0,611 en prueba (ROC-AUC 0,931): no
+  supera al árbol (0,635) ni a la persistencia (0,612) en F1, aunque ordena mejor el riesgo. Se
+  activó a mano por decisión del equipo; enero 2026: 9/9 estaciones en sequía con ambos modelos.
+- **Corregido** (ADR-38): resincronización del ml-service tras reinicios (antes, activar v2–v5 daba
+  502), `RETURNING` en webhooks (SQLAlchemy 2.1), JSONB doblemente codificado en las capas del mapa,
+  healthcheck TCP de PostgreSQL y puerto del host configurable.
+- **Cuentas de demostración** en la base real: owner, Gratis, Agricultor Básico y Agricultor Pro
+  (las contraseñas no se guardan en el repositorio).
+- **Arquitectura documentada:** [specs/07-arquitectura.md](specs/07-arquitectura.md) (C4 niveles
+  1–3, hexagonal con sus reglas, modelo de dominio, ciclo mensual).
+- **Probado:** CI de `main` en verde (9 trabajos + CodeQL); backend con integración en PostgreSQL;
+  recorrido con Playwright en la web publicada (Gratis y Básico: RF bloqueado; Pro: cambia a RF,
+  F1 0,61, umbral 70 %).
+- **Turnstile** (ADR-39, SEG-40): widget de Cloudflare en login y registro; el backend valida el
+  token en `siteverify` antes de Argon2. Se activa al poner `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRETO`
+  en `.env` (y `VITE_TURNSTILE_SITE_KEY` en `frontend/.env` para `npm run dev`). Probado con las
+  claves de prueba de Cloudflare: el botón se habilita al resolver el desafío y el login envía el token.
+- **Entorno:** `.env` con `ENTORNO=dev` para la exposición (aprobación de pagos simulados y enlaces
+  de verificación en los logs). Después: `ENTORNO=prod` y
+  `docker compose --profile prod up -d backend worker`.
 
 ## Bloque 12 — ciclo mensual (2026-12-14)
 
@@ -54,10 +84,8 @@ Se revisó el proyecto contra las specs. Corregido:
 
 ## Siguiente paso exacto
 
-1. **Subir a GitHub** (README, «Subir a GitHub») y revisar la primera ejecución de la CI, sobre todo
-   `pytest backend -m integracion` (PostgreSQL/PostGIS), que nunca se ha ejecutado.
-2. **Levantar el stack con Docker**: `docker compose up -d --build`, importar parámetros e histórico,
-   registrar y activar v1, y probar «Carga de datos» y «Reentrenar» contra PostgreSQL.
+1. Volver a `ENTORNO=prod` después de la exposición.
+2. Configurar la firma SSH de commits (`scripts/configurar_firma.sh`) y la protección de `main`.
 3. Lo demás queda como trabajo futuro (README, «Trabajo futuro»).
 
 ## Hecho (detalle)
@@ -125,13 +153,9 @@ frontend 14 E2E ✔ (repetidas 4 veces, 56/56). Se omiten 19 de integración por
 ## Pendiente / limitaciones conocidas
 
 ### No verificado todavía
-- **Pruebas de integración contra PostgreSQL/PostGIS/Redis reales**: escritas
-  (`backend/tests/integracion/`), pero nunca ejecutadas aquí (no hay Docker y no se permitió levantar
-  un PostgreSQL local). Correrán en la CI.
-- **Imágenes Docker y `docker compose`**: nunca construidas ni levantadas aquí. `qhawai demo` y el
-  worker tampoco se probaron en contenedores.
-- **Workflows de GitHub Actions**: escritos y fijados por SHA, sin ejecutar (no hay remoto).
-- **k6**: scripts listos; no se corrió la carga (necesita el stack levantado).
+- **k6**: scripts listos; no se corrió la carga.
+- Ya verificado (2026-12-16/17): pruebas de integración en PostgreSQL/PostGIS/Redis, imágenes Docker
+  y `docker compose`, GitHub Actions en `main`.
 
 ### Funcionalidad de las specs aún no implementada
 - Cerrar la alerta al verificar su predicción (RF-06): la verificación guarda el real, pero ninguna
@@ -142,7 +166,7 @@ frontend 14 E2E ✔ (repetidas 4 veces, 56/56). Se omiten 19 de integración por
 - `GET /admin/suscripciones` y `/admin/pagos` sin paginación real (devuelven todo).
 - Flujos E2E de API contra `docker compose` (`tests-e2e/`): cubiertos por ahora con pruebas de API
   en memoria (`backend/tests/api/test_negocio.py`).
-- `docs/cloudflare.md` (checklist de DNS/SSL/caché) y el dominio (D-8).
+- `docs/cloudflare.md` (checklist de DNS/SSL/caché). El dominio ya está (D-8: `qhawai.site`).
 
 ### Supuestos ⚠️ que necesitan una decisión del equipo
 - **S-12 y S-9 ✅ resueltos:** `-888 → 0` en la lluvia (nulo en temperatura y humedad); el mes es

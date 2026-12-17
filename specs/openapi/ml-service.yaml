@@ -171,6 +171,12 @@ paths:
               required: [version, variables, filas]
               properties:
                 version: { $ref: '#/components/schemas/NombreVersion' }
+                familia:
+                  type: ['string', 'null']
+                  enum: [logistica, arbol, random_forest, null]
+                  description: |
+                    Fija la familia de algoritmo (la ranura `mejor` usa `random_forest`, ADR-37).
+                    Sin ella se elige la de mejor F1 en validación.
                 variables:
                   type: array
                   minItems: 1

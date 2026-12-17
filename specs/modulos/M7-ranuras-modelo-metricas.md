@@ -7,10 +7,10 @@ modelo disponible"**. Para eso, el sistema mantiene **dos modelos activos a la v
 
 ## 1. Ranuras
 
-| Ranura | Quién la ve | Ejemplo |
+| Ranura | Quién la ve | Modelo activo (2026-12-17) |
 |---|---|---|
-| `estandar` | Visitante, Gratis, Básico | Árbol de decisión |
-| `mejor` | Pro, Empresa, owner | Regresión logística (F1 0,63; ROC-AUC 0,91) |
+| `estandar` | Visitante, Gratis, Básico (y todos por defecto) | Árbol de decisión v1 (F1 0,635; umbral 0,55) |
+| `mejor` | Pro, Empresa, owner, con el selector de modelo | Random Forest v5 (F1 0,611; ROC-AUC 0,931; umbral 0,70) — ADR-37 |
 
 - El owner asigna una versión registrada a cada ranura (`POST /admin/modelos/{version}/activar?ranura=…`).
 - Una misma versión puede ocupar **ambas** ranuras (por ejemplo, al principio, si solo hay un modelo).

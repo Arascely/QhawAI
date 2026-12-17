@@ -71,6 +71,12 @@ class CdnPort(Protocol):
     def purgar(self, urls: Sequence[str]) -> None: ...
 
 
+class VerificadorHumanoPort(Protocol):
+    """Comprueba el token de un desafío anti-bots (Cloudflare Turnstile, SEG-40)."""
+
+    def verificar(self, token: str, ip: str) -> bool: ...
+
+
 # ───────────────────────────── Usuarios (M1) ─────────────────────────────
 
 

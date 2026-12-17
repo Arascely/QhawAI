@@ -116,7 +116,11 @@ class ClienteMLHttp:
         return _info(self._verificar(respuesta))
 
     def entrenar(
-        self, version: str, variables: Sequence[str], filas: Sequence[FilaEntrenamiento]
+        self,
+        version: str,
+        variables: Sequence[str],
+        filas: Sequence[FilaEntrenamiento],
+        familia: str | None = None,
     ) -> dict:
         """Entrenar tarda más que predecir (≈1 min con Random Forest): timeout propio, sin reintentos."""
         cuerpo = {
@@ -126,6 +130,7 @@ class ClienteMLHttp:
                 {"anio": f.anio, "variables": dict(f.variables), "sequia_t1": f.sequia_t1}
                 for f in filas
             ],
+            "familia": familia,
         }
         try:
             respuesta = self._http.post(

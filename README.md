@@ -22,8 +22,20 @@ flowchart LR
 ```
 
 Cada servicio sigue **arquitectura hexagonal**: `dominio/` → `aplicacion/` (casos de uso + puertos)
-→ `adaptadores/` (FastAPI, SQLAlchemy, Redis, httpx, joblib). Las decisiones están en
+→ `adaptadores/` (FastAPI, SQLAlchemy, Redis, httpx, joblib). Detalle con C4, reglas de capas y
+modelo de dominio: **[specs/07-arquitectura.md](specs/07-arquitectura.md)**. Las decisiones están en
 [specs/04-decisiones.md](specs/04-decisiones.md).
+
+### Modelos por plan
+
+| Plan | Modelo | Mapa satelital |
+|---|---|---|
+| Gratis | Árbol de decisión (ranura `estandar`) | no |
+| Agricultor Básico (S/ 5) | Árbol de decisión | sí |
+| Agricultor Pro (S/ 15) y Empresa | Selector Árbol / **Random Forest** (ranura `mejor`) | sí |
+
+En Gratis y Básico el botón «Random Forest» aparece bloqueado. Ver ADR-37 (incluye por qué el RF,
+con scikit-learn 1.9.1, no supera al árbol en F1).
 
 ## Estructura
 
@@ -86,7 +98,8 @@ Luego registra v1 (`POST /admin/modelos` con los SHA-256 que imprime `entrenar_v
 2. Revisa el resumen (días válidos, lluvia del mes, filas rechazadas) y pulsa **Confirmar carga**.
 3. Qhawai calcula SPI-3/6 con los parámetros fijos, verifica las predicciones anteriores y genera t+1
    (t+2 y t+3 como escenario). **Desempeño real** muestra F1, recall y exactitud balanceada.
-4. **Reentrenar** crea una versión nueva y solo la activa si su F1 en 2020-2025 no es menor.
+4. **Reentrenar** (elige la ranura) crea una versión nueva y solo la activa en esa ranura si su F1 en
+   2020-2025 no es menor. Para `mejor` entrena siempre un Random Forest.
 
 ## Pruebas
 
@@ -117,6 +130,18 @@ hashes. Commits firmados y protección de `main`: [CONTRIBUTING.md](CONTRIBUTING
 2. En Cloudflare → Zero Trust → Networks → Tunnels → *Public hostnames*:
    `app.qhawai.site` → `HTTP` `frontend:8080` y `api.qhawai.site` → `HTTP` `backend:8000`.
 3. `docker compose --profile prod up -d --build` (construye el frontend con `VITE_API_URL` = `URL_PUBLICA_API`).
+
+### Turnstile (anti-bots en login y registro, opcional)
+
+1. Cloudflare → menú de la **cuenta** → **Turnstile** → **Add widget**: hostnames `qhawai.site` y
+   `localhost`, modo **Managed**, *Pre-clearance* **No**.
+2. En `.env`: `TURNSTILE_SITE_KEY=<site key>` y `TURNSTILE_SECRETO=<secret key>`.
+   Para `npm run dev`: `VITE_TURNSTILE_SITE_KEY=<site key>` en `frontend/.env` (reinicia Vite).
+3. `docker compose --profile prod up -d --build frontend backend worker` (la site key se compila en
+   el frontend: hay que reconstruirlo).
+
+Sin claves todo funciona igual que antes. Con Turnstile activo, el login desde Swagger o curl
+devuelve 422 (falta el token).
 
 ## Subir a GitHub (una vez)
 

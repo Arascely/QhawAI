@@ -25,6 +25,9 @@ export const esDePago = (codigo: CodigoPlan | undefined) => planPorCodigo(codigo
 /** La capa satelital del mapa es exclusiva de los planes de pago. */
 export const tieneSatelite = esDePago
 
+/** Planes con la capacidad `modelo_mejor` (db/seed/planes.json): eligen el Random Forest. */
+export const tieneModeloMejor = (codigo: CodigoPlan | undefined) => codigo === 'agri_pro' || codigo === 'empresa'
+
 export function precioPlan(plan: Plan): string {
   return plan.precioCentimos === 0 ? 'S/ 0' : `S/ ${(plan.precioCentimos / 100).toFixed(2)} al mes`
 }

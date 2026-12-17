@@ -11,9 +11,10 @@ interface ContextoSesion {
   /** true mientras se intenta recuperar la sesión al abrir la app (solo modo API). */
   cargando: boolean
   servicio: ServicioAuth
-  ingresar: (correo: string, contrasena: string, recordarme: boolean) => Promise<void>
+  /** `tokenHumano`: token de Turnstile (solo modo API con VITE_TURNSTILE_SITE_KEY). */
+  ingresar: (correo: string, contrasena: string, recordarme: boolean, tokenHumano?: string) => Promise<void>
   /** Devuelve un mensaje para mostrar (p. ej. «revisa tu correo») o null si ya inició sesión. */
-  registrar: (nombre: string, correo: string, contrasena: string) => Promise<string | null>
+  registrar: (nombre: string, correo: string, contrasena: string, tokenHumano?: string) => Promise<string | null>
   salir: () => Promise<void>
   refrescar: () => void
   actualizarNombre: (nombre: string) => Promise<void>
@@ -73,18 +74,19 @@ function ProveedorApi({ children }: { children: ReactNode }) {
     usuario,
     cargando,
     servicio: servicioAuthLocal,
-    ingresar: async (correo, contrasena) => {
+    ingresar: async (correo, contrasena, _recordarme, tokenHumano) => {
       try {
-        fijarToken((await iniciarSesion(correo.trim().toLowerCase(), contrasena)).access_token)
+        fijarToken((await iniciarSesion(correo.trim().toLowerCase(), contrasena, tokenHumano)).access_token)
         await cargarPerfil()
       } catch (error) {
         throw new ErrorAuth(mensajeApi(error, 'No se pudo iniciar sesión.'))
       }
     },
-    registrar: async (nombre, correo, contrasena) => {
+    registrar: async (nombre, correo, contrasena, tokenHumano) => {
       try {
         await api('/auth/registro', { method: 'POST', body: JSON.stringify({
-          nombre: nombre.trim(), email: correo.trim().toLowerCase(), password: contrasena, rol: 'agricultor' }) })
+          nombre: nombre.trim(), email: correo.trim().toLowerCase(), password: contrasena, rol: 'agricultor',
+          turnstile_token: tokenHumano || undefined }) })
       } catch (error) {
         throw new ErrorAuth(mensajeApi(error, 'No se pudo crear la cuenta.'))
       }

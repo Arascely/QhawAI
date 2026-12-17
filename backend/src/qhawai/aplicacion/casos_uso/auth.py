@@ -20,6 +20,7 @@ from qhawai.aplicacion.puertos import (
     ServicioTokens,
     UsuarioRepository,
     VerificacionRepository,
+    VerificadorHumanoPort,
 )
 from qhawai.dominio.entidades import PLAN_GRATIS, ApiKey, PlanActivo, RefreshToken, Usuario
 from qhawai.dominio.errores import (
@@ -75,13 +76,32 @@ class ServicioAuth:
     url_frontend: str
     refresh_dias: int = 30
     limites: LimitesAuth = LimitesAuth()
+    # None = sin desafío anti-bots (TURNSTILE_SECRETO vacío, pruebas).
+    humano: VerificadorHumanoPort | None = None
+
+    def _comprobar_humano(self, token: str | None, ip: str) -> None:
+        if self.humano is None:
+            return
+        if not token or not self.humano.verificar(token, ip):
+            raise ErrorValidacion(
+                "no se pudo comprobar que eres una persona; completa la verificación e intenta de nuevo"
+            )
 
     # ── Registro y verificación ──
-    def registrar(self, email: str, contrasena: str, nombre: str, rol: str, ip: str) -> None:
+    def registrar(
+        self,
+        email: str,
+        contrasena: str,
+        nombre: str,
+        rol: str,
+        ip: str,
+        token_humano: str | None = None,
+    ) -> None:
         """Siempre termina igual, exista o no el email (no permite enumerar usuarios)."""
         self._limitar(
             f"registro:{ip}", self.limites.registro_por_ip, self.limites.registro_periodo_s
         )
+        self._comprobar_humano(token_humano, ip)
         email = email.strip().lower()
         try:
             rol_enum = Rol(rol)
@@ -140,7 +160,9 @@ class ServicioAuth:
         )
 
     # ── Sesión ──
-    def iniciar_sesion(self, email: str, contrasena: str, ip: str) -> Sesion:
+    def iniciar_sesion(
+        self, email: str, contrasena: str, ip: str, token_humano: str | None = None
+    ) -> Sesion:
         email = email.strip().lower()
         clave = f"login:{_sha256(ip + '|' + email)}"
         limite = self.limitador.consumir(
@@ -150,6 +172,8 @@ class ServicioAuth:
             raise DemasiadasSolicitudes(
                 "demasiados intentos de inicio de sesión", limite.reinicio_s
             )
+        # Antes de tocar la contraseña: un bot no llega a gastar CPU en Argon2.
+        self._comprobar_humano(token_humano, ip)
         usuario = self.usuarios.por_email(email)
         # Se verifica siempre (con hash ficticio si no existe) para igualar tiempos (SEG-17).
         valido = self.hasher.verificar(usuario.hash_password if usuario else None, contrasena)

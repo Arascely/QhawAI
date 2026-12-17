@@ -46,6 +46,7 @@ x-backend-env: &backend-env
   PROXIES_CONFIABLES: ${PROXIES_CONFIABLES:-}
   CF_API_TOKEN: ${CF_API_TOKEN:-}
   CF_ZONA_ID: ${CF_ZONA_ID:-}
+  TURNSTILE_SECRETO: ${TURNSTILE_SECRETO:-}
   # Solo para `qhawai demo` (registrar y activar los modelos de ejemplo)
   MODELO_ESTANDAR_VERSION: ${MODELO_ESTANDAR_VERSION}
   MODELO_ESTANDAR_SHA256: ${MODELO_ESTANDAR_SHA256}
@@ -191,6 +192,7 @@ services:
         VITE_MODO: api
         VITE_API_URL: ${URL_PUBLICA_API:-http://localhost:8000}
         VITE_TESELAS_SATELITE: ${VITE_TESELAS_SATELITE:-}
+        VITE_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
     image: qhawai/frontend:local
     read_only: true
     tmpfs: ["/tmp"]

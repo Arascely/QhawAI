@@ -6,15 +6,17 @@ import {
 } from '../componentes/Comunes'
 import { GraficoSerie } from '../componentes/GraficoSerie'
 import { COLOR_NIVEL, MapaEstaciones } from '../componentes/MapaEstaciones'
+import { SelectorModelo } from '../componentes/SelectorModelo'
 import {
   escenarios, aniosDisponibles, decimal, esSequia, estaciones, estacionesActivas, guardarEstacion, mesAnterior, mesesPronosticados,
-  modeloFinal, nivel, nombreMes, porcentaje, prediccion, restablecerEstaciones, serie, ultimoMesPronosticado, umbral, umbralMedio,
+  modeloActivo, modeloFinal, nivel, nombreMes, porcentaje, prediccion, restablecerEstaciones, serie, ultimoMesPronosticado, umbral,
+  umbralMedio,
 } from '../data/fuente'
 import type { Estacion } from '../data/tipos'
 import { irA } from '../rutas'
 import { Icon, ProjectArt, type IconName } from '../Visuals'
 
-/** Estado de cada estación para el último mes pronosticado (modelo final). */
+/** Estado de cada estación para el último mes pronosticado (modelo elegido en el selector). */
 function estadoEstaciones(lista: Estacion[]) {
   const mes = ultimoMesPronosticado()
   return lista.map(e => {
@@ -31,13 +33,14 @@ export function PaginaInicio() {
   const mes = ultimoMesPronosticado()
   const enRiesgo = estado.filter(s => s.nivel === 'alto').length
   const sinPronostico = estado.filter(s => !s.nivel).length
+  const modelo = modeloActivo()
   const tarjetas: { icono: IconName; tono: string; etiqueta: string; valor: string; nota: string }[] = [
     { icono: 'pin', tono: 'wine', etiqueta: 'Estaciones monitoreadas', valor: String(estado.length), nota: 'Red SENAMHI · Ayacucho' },
     { icono: 'alert', tono: 'amber', etiqueta: 'Estaciones en riesgo', valor: String(enRiesgo),
       nota: `Sequía probable en ${nombreMes(mes).toLowerCase()}${sinPronostico ? ` · ${sinPronostico} sin pronóstico` : ''}` },
     { icono: 'calendar', tono: 'green', etiqueta: 'Último mes con datos', valor: nombreMes(mesAnterior(mes), true), nota: 'Serie 1993 – 2025' },
-    { icono: 'award', tono: 'wine', etiqueta: 'Modelo final', valor: modeloFinal.nombre,
-      nota: `F1 en prueba · ${decimal(modeloFinal.metricas.prueba.f1)} · umbral ${porcentaje(umbral)}` },
+    { icono: 'award', tono: 'wine', etiqueta: modelo.ranura === 'mejor' ? 'Modelo en uso (plan de pago)' : 'Modelo en uso', valor: modelo.nombre,
+      nota: `F1 en prueba · ${decimal(modelo.f1Prueba)} · umbral ${porcentaje(modelo.umbral)}` },
   ]
   return (
     <>
@@ -50,6 +53,7 @@ export function PaginaInicio() {
           <div className="hero-period"><Icon name="calendar" size={16} /><span>Pronóstico: <strong>{nombreMes(mes)}</strong></span></div>
         </div>
       </section>
+      <section className="panel content-panel mt-6"><SelectorModelo /></section>
       <section className="mt-6" aria-labelledby="resumen">
         <div className="section-heading"><h2 id="resumen">Resumen regional</h2><Ayuda /></div>
         <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4 xl:gap-4">
@@ -95,6 +99,7 @@ export function PaginaInicio() {
 }
 
 function LeyendaMapa() {
+  const umbral = modeloActivo().umbral
   const tramos = [
     ['bajo', `Bajo (< ${porcentaje(umbralMedio)})`],
     ['medio', `Medio (${porcentaje(umbralMedio)} – ${porcentaje(umbral)})`],
@@ -141,11 +146,13 @@ export function PaginaPrediccion() {
   const estacion = consulta && lista.find(e => e.codigo === consulta.codigo)
   const resultado = consulta && prediccion(consulta.codigo, consulta.mes)
   const anios = [...new Set(meses.map(m => m.slice(0, 4)))].reverse()
+  const modelo = modeloActivo()
 
   return (
     <>
       <Encabezado antetitulo="PRONÓSTICO MENSUAL" titulo="Predicción de sequía"
-        descripcion={`Elige una estación y el mes a pronosticar (t+1). El ${modeloFinal.nombre.toLowerCase()} estima la probabilidad de que el SPI-3 de ese mes sea ≤ −1.`} />
+        descripcion={`Elige una estación y el mes a pronosticar (t+1). El ${modelo.nombre.toLowerCase()} estima la probabilidad de que el SPI-3 de ese mes sea ≤ −1.`} />
+      <section className="panel content-panel mb-5"><SelectorModelo /></section>
       <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
         <form className="panel content-panel grid gap-4 self-start" onSubmit={enviar}>
           <div className="section-heading"><h2>Configura la predicción</h2><Ayuda /></div>
@@ -159,7 +166,8 @@ export function PaginaPrediccion() {
               </optgroup>
             ))}
           </Selector>
-          <p className="muted">Modelo: <strong>{modeloFinal.nombre}</strong> · umbral de decisión {porcentaje(umbral)} (elegido en validación).</p>
+          <p className="muted">Modelo: <strong>{modelo.nombre}</strong> · umbral de decisión {porcentaje(modelo.umbral)} (elegido en validación).
+            {modelo.ranura === 'mejor' && ' El Random Forest solo tiene el pronóstico vigente; el histórico es del árbol.'}</p>
           <button className="primary-button"><Icon name="spark" size={19} />Predecir</button>
         </form>
         <section className="panel content-panel result-panel" aria-live="polite">
@@ -172,7 +180,7 @@ export function PaginaPrediccion() {
             <>
               <div className="eyebrow">PROBABILIDAD DE SEQUÍA · SPI-3 ≤ −1</div>
               <h2>{estacion.nombre}</h2>
-              <p>{nombreMes(consulta.mes)} · {modeloFinal.nombre} · SPI-3 de {nombreMes(mesAnterior(consulta.mes)).toLowerCase()}: {decimal(resultado.spi3)}</p>
+              <p>{nombreMes(consulta.mes)} · {modelo.nombre} · SPI-3 de {nombreMes(mesAnterior(consulta.mes)).toLowerCase()}: {decimal(resultado.spi3)}</p>
               <div className={`probability nivel-${nivel(resultado.probabilidad)}`}>{porcentaje(resultado.probabilidad)}</div>
               <Semaforo nivel={nivel(resultado.probabilidad)} />
               <p>{textoNivel(nivel(resultado.probabilidad))}</p>
@@ -190,7 +198,7 @@ export function PaginaPrediccion() {
 }
 
 function textoNivel(n: ReturnType<typeof nivel>) {
-  if (n === 'alto') return `Sequía probable: la probabilidad alcanza el umbral del modelo (${porcentaje(umbral)}).`
+  if (n === 'alto') return `Sequía probable: la probabilidad alcanza el umbral del modelo (${porcentaje(modeloActivo().umbral)}).`
   if (n === 'medio') return 'Riesgo medio: conviene seguir la evolución de la lluvia.'
   return 'Probabilidad baja de sequía para ese mes.'
 }
@@ -351,7 +359,7 @@ export function PaginaHistoricos() {
                   <th scope="row">{nombreMes(r.mes)}</th>
                   <td>{decimal(r.spi3)}</td>
                   <td>{r.sequia === null ? 'Sin dato' : r.sequia ? 'Sequía' : 'Normal'}</td>
-                  <td>{r.probabilidad === null ? '—' : <span className={`nivel-chip nivel-${nivel(r.probabilidad)}`}>{porcentaje(r.probabilidad)}</span>}</td>
+                  <td>{r.probabilidad === null ? '—' : <span className={`nivel-chip nivel-${nivel(r.probabilidad, umbral)}`}>{porcentaje(r.probabilidad)}</span>}</td>
                 </tr>
               ))}
             </tbody>

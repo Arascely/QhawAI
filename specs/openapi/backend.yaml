@@ -148,24 +148,37 @@ paths:
     get:
       tags: [predicciones]
       operationId: listarPrediccionesPorMes
-      summary: Predicciones de todas las estaciones para un mes objetivo, ranura estándar (RF-03)
+      summary: Predicciones de todas las estaciones para un mes objetivo, por ranura (RF-03, ADR-37)
       description: |
         Nunca llama al ml-service. `predicciones` son los pronósticos t+1 del mes; `escenarios` son
         las predicciones t+2 y t+3 de la última `fecha_base` (lluvia futura = climatología, ADR-34):
         se muestran como escenario, nunca como pronóstico.
+
+        `ranura=estandar` (por defecto) es pública y cacheable. `ranura=mejor` (Random Forest) exige
+        el scope `modelo:mejor` (Agricultor Pro, Empresa, owner) y responde `private`.
       parameters:
         - $ref: '#/components/parameters/FechaObjetivo'
+        - name: ranura
+          in: query
+          schema: { $ref: '#/components/schemas/Ranura' }
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Predicciones del mes
           headers:
-            Cache-Control: { $ref: '#/components/headers/CacheControlPublico' }
+            Cache-Control:
+              description: '`public` para `estandar`; `private` para `mejor`'
+              schema: { type: string }
             ETag: { $ref: '#/components/headers/ETag' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PrediccionesDelMes' }
         '304': { $ref: '#/components/responses/NoModificado' }
+        '403':
+          description: '`ranura=mejor` sin el scope `modelo:mejor` (tipo `plan-insuficiente`)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
         '422': { $ref: '#/components/responses/Invalido' }
 
   /predicciones/{estacion_id}:
@@ -502,6 +515,10 @@ paths:
               properties:
                 username: { type: string, format: email }
                 password: { type: string, format: password }
+                cf-turnstile-response:
+                  type: string
+                  maxLength: 2048
+                  description: Token de Cloudflare Turnstile; obligatorio si el backend tiene `TURNSTILE_SECRETO` (SEG-40). Si falta o no es válido → 422.
       responses:
         '200':
           description: Sesión iniciada
@@ -1120,10 +1137,16 @@ paths:
       description: |
         Solo a pedido del owner (nunca automático). Entrena con 1993–2014 + meses ≥ 2026, elige
         algoritmo y umbral en 2015–2019 y evalúa en 2020–2025 (`POST /model/train` del ml-service
-        `estandar`). Registra la versión `vN` con sus SHA-256 y, si su F1 en prueba no es menor que el
-        del modelo activo, la activa en la ranura `estandar`.
+        `estandar`, el único con volumen escribible). Registra la versión `vN` con sus SHA-256 y, si
+        su F1 en prueba no es menor que el del modelo activo **de la ranura pedida**, la activa solo
+        en esa ranura. Con `ranura=estandar` el ml-service elige la familia; con `ranura=mejor` se
+        fija `familia=random_forest` (ADR-37).
       security:
         - oauth2: ['modelos:gestionar']
+      parameters:
+        - name: ranura
+          in: query
+          schema: { $ref: '#/components/schemas/Ranura' }
       responses:
         '200':
           description: Versión entrenada (activada o no)
@@ -1702,6 +1725,15 @@ components:
             - type: 'null'
         ranura: { $ref: '#/components/schemas/Ranura' }
         modelo_version: { type: ['string', 'null'] }
+        algoritmo:
+          type: ['string', 'null']
+          description: Algoritmo de la versión activa (p. ej. «Árbol de decisión», «Random Forest»)
+        umbral:
+          type: ['number', 'null']
+          description: Umbral de decisión de la versión activa
+        f1_prueba:
+          type: ['number', 'null']
+          description: F1 de la versión activa en el conjunto de prueba (2020–2025)
         enso: { $ref: '#/components/schemas/InfoENSO' }
         predicciones:
           type: array
@@ -1869,6 +1901,10 @@ components:
         password: { type: string, format: password, minLength: 12, maxLength: 128 }
         nombre: { type: string, minLength: 1, maxLength: 120 }
         rol: { type: string, enum: [agricultor, empresa] }
+        turnstile_token:
+          type: ['string', 'null']
+          maxLength: 2048
+          description: Token de Cloudflare Turnstile; obligatorio si el backend tiene `TURNSTILE_SECRETO` (SEG-40).
     Token:
       type: object
       required: [access_token, token_type, expires_in, scope]
@@ -2274,6 +2310,7 @@ components:
             - type: 'null'
         activado: { type: boolean }
         motivo: { type: string }
+        ranura: { $ref: '#/components/schemas/Ranura' }
         filas:
           type: object
           additionalProperties: { type: integer }

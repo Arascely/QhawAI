@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hmac
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
@@ -40,6 +40,8 @@ class SolicitudEntrenamiento(BaseModel):
     version: str = Field(pattern=r"^[A-Za-z0-9._-]{1,40}$")
     variables: list[str] = Field(min_length=1, max_length=50)
     filas: list[FilaEntrenamiento] = Field(min_length=10, max_length=50_000)
+    # None = se elige la familia con mejor F1 en validación (procedimiento del notebook).
+    familia: Literal["logistica", "arbol", "random_forest"] | None = None
 
 
 class SolicitudRecarga(BaseModel):
@@ -175,6 +177,7 @@ def crear_app(
                 filas, solicitud.variables, solicitud.version, servicio.modelos_dir,
                 actual.estimador if mismo else None,  # type: ignore[union-attr]
                 actual.metadatos.umbral if mismo else None,  # type: ignore[union-attr]
+                familia=solicitud.familia,
             )  # fmt: skip
         except ValueError as error:
             raise FeaturesInvalidas(str(error)) from error

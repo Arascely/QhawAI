@@ -5,7 +5,7 @@ import {
   actualizarDatos, confirmarCsv, obtenerDesempeno, previsualizarCsv, reentrenar,
   type Desempeno, type MetricasOperacion, type ResultadoCarga, type ResultadoReentreno, type ResumenCarga,
 } from '../backend/datosApi'
-import { Aviso, Encabezado, TituloTarjeta } from '../componentes/Comunes'
+import { Aviso, Encabezado, Selector, TituloTarjeta } from '../componentes/Comunes'
 import { decimal, nombreMes, porcentaje } from '../data/fuente'
 
 const MAXIMO_BYTES = 10 * 1024 * 1024
@@ -125,13 +125,14 @@ function Reentrenamiento() {
   const [resultado, setResultado] = useState<ResultadoReentreno | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  const [ranura, setRanura] = useState<'estandar' | 'mejor'>('estandar')
 
   async function ejecutar() {
     if (!window.confirm('¿Reentrenar el modelo? Tarda alrededor de un minuto.')) return
     setOcupado(true)
     setError(null)
     try {
-      setResultado(await reentrenar())
+      setResultado(await reentrenar(ranura))
       await actualizarDatos()
     } catch (err) {
       setError(mensajeApi(err, 'No se pudo reentrenar.'))
@@ -144,6 +145,10 @@ function Reentrenamiento() {
     <section className="panel content-panel grid gap-4 mt-5">
       <TituloTarjeta icono="layers" titulo="Reentrenar el modelo"
         subtitulo="Entrena con 1993-2014 más los meses nuevos y elige umbral en 2015-2019. Solo se activa si su F1 en la prueba 2020-2025 no es menor que el del modelo activo." />
+      <Selector etiqueta="Ranura" valor={ranura} onCambio={v => setRanura(v as 'estandar' | 'mejor')}>
+        <option value="estandar">Estándar · todos los planes (mejor familia en validación: árbol)</option>
+        <option value="mejor">Plan de pago · Agricultor Pro y Empresa (Random Forest)</option>
+      </Selector>
       <button className="primary-button justify-self-start" onClick={ejecutar} disabled={ocupado}>{ocupado ? 'Entrenando…' : 'Reentrenar'}</button>
       {error && <Aviso tipo="error">{error}</Aviso>}
       {resultado && (

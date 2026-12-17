@@ -418,12 +418,13 @@ class PredictorFalso:
             self.version, "Falso", FEATURES_EJEMPLO, self.umbral, "f" * 64, "e" * 64, "1.9.1"
         )
 
-    def entrenar(self, version, variables, filas) -> dict[str, Any]:
+    def entrenar(self, version, variables, filas, familia=None) -> dict[str, Any]:
         """Candidato falso: métricas fijas (sirve para probar la regla de activación)."""
         self.entrenamientos = getattr(self, "entrenamientos", 0) + 1
         f1 = getattr(self, "f1_candidato", 0.65)
         return {
-            "version": version, "algoritmo": "Falso", "umbral": self.umbral,
+            "version": version, "algoritmo": "Random Forest" if familia == "random_forest" else "Falso",
+            "umbral": self.umbral,
             "metricas": {c: {"f1": f1, "recall": 0.8, "exactitud_balanceada": 0.8, "n": 10}
                          for c in ("entrenamiento", "validacion", "prueba")},
             "metricas_activo_prueba": {"f1": getattr(self, "f1_activo", 0.636), "recall": 0.8, "n": 10},

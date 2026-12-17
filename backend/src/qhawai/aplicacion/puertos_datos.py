@@ -212,9 +212,17 @@ class PredictorPort(Protocol):
         self, version: str, sha256_artefacto: str, sha256_metadatos: str
     ) -> InfoModelo: ...
     def entrenar(
-        self, version: str, variables: Sequence[str], filas: Sequence[FilaEntrenamiento]
+        self,
+        version: str,
+        variables: Sequence[str],
+        filas: Sequence[FilaEntrenamiento],
+        familia: str | None = None,
     ) -> dict[str, Any]:
-        """Entrena un candidato (procedimiento del notebook) sin activarlo."""
+        """Entrena un candidato (procedimiento del notebook) sin activarlo.
+
+        `familia` fija el algoritmo ("random_forest" en la ranura de pago); None = el mejor en
+        validación.
+        """
         ...
 
 

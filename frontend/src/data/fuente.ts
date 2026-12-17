@@ -82,7 +82,58 @@ export interface Escenario {
 let listaEscenarios: Escenario[] = []
 
 export function escenarios(codigo: string): Escenario[] {
-  return listaEscenarios.filter(e => e.codigo === codigo).sort((a, b) => a.horizonte - b.horizonte)
+  const fuente = enModeloMejor() ? capaMejor!.escenarios : listaEscenarios
+  return fuente.filter(e => e.codigo === codigo).sort((a, b) => a.horizonte - b.horizonte)
+}
+
+// ── Modelo que ve el usuario (ADR-37) ──
+// estandar = árbol de decisión (todos los planes); mejor = Random Forest (Agricultor Pro y
+// Empresa). El Random Forest solo tiene el pronóstico vigente (con t+2/t+3) del backend; el
+// histórico 1993-2025 de la app es del árbol (el notebook solo exportó sus predicciones).
+export type RanuraModelo = 'estandar' | 'mejor'
+
+export interface ModeloVista {
+  ranura: RanuraModelo
+  nombre: string
+  umbral: number
+  version: string | null
+  /** F1 en prueba (2020-2025): del notebook para el árbol (v1 = notebook) y del backend para el de pago. */
+  f1Prueba: number | null
+}
+
+interface CapaMejor {
+  nombre: string
+  umbral: number
+  version: string | null
+  f1Prueba: number | null
+  porClave: Map<string, Prediccion>
+  escenarios: Escenario[]
+}
+
+let ranura: RanuraModelo = 'estandar'
+let capaMejor: CapaMejor | null = null
+
+const enModeloMejor = () => ranura === 'mejor' && capaMejor !== null
+
+export const ranuraActiva = (): RanuraModelo => (enModeloMejor() ? 'mejor' : 'estandar')
+export const hayModeloMejor = () => capaMejor !== null
+
+export function usarRanura(nueva: RanuraModelo): void {
+  ranura = nueva
+}
+
+/** Guarda el pronóstico del modelo de pago que devuelve GET /predicciones?ranura=mejor. */
+export function incorporarModeloMejor(datos: { nombre: string; umbral: number; version: string | null; f1Prueba: number | null; predicciones: Prediccion[]; escenarios: Escenario[] }): void {
+  capaMejor = { ...datos, porClave: new Map(datos.predicciones.map(p => [clave(p), p])) }
+}
+
+export function modeloActivo(): ModeloVista {
+  if (enModeloMejor()) {
+    return { ranura: 'mejor', nombre: capaMejor!.nombre, umbral: capaMejor!.umbral, version: capaMejor!.version,
+      f1Prueba: capaMejor!.f1Prueba }
+  }
+  return { ranura: 'estandar', nombre: modeloFinal.nombre, umbral: resultados.umbral, version: null,
+    f1Prueba: modeloFinal.metricas.prueba.f1 ?? null }
 }
 
 /** Agrega los datos del backend; las predicciones del API reemplazan a las del notebook del mismo mes. */
@@ -96,7 +147,8 @@ export function incorporarDatosApi(datos: { estaciones: Estacion[]; predicciones
 }
 
 export function mesesPronosticados(): Mes[] {
-  return [...new Set(predicciones.map(p => p.mesObjetivo))].sort()
+  const fuente = enModeloMejor() ? [...capaMejor!.porClave.values()] : predicciones
+  return [...new Set(fuente.map(p => p.mesObjetivo))].sort()
 }
 
 export function ultimoMesPronosticado(): Mes {
@@ -104,14 +156,14 @@ export function ultimoMesPronosticado(): Mes {
 }
 
 export function prediccion(codigo: string, mesObjetivo: Mes): Prediccion | undefined {
-  return porClave.get(`${codigo}|${mesObjetivo}`)
+  return (enModeloMejor() ? capaMejor!.porClave : porClave).get(`${codigo}|${mesObjetivo}`)
 }
 
 export type Nivel = 'bajo' | 'medio' | 'alto'
 
-/** Semáforo: alto si la probabilidad alcanza el umbral del modelo; medio desde `umbralMedio`. */
-export function nivel(probabilidad: number): Nivel {
-  if (probabilidad >= resultados.umbral) return 'alto'
+/** Semáforo: alto si la probabilidad alcanza el umbral del modelo que se ve; medio desde `umbralMedio`. */
+export function nivel(probabilidad: number, umbralModelo = modeloActivo().umbral): Nivel {
+  if (probabilidad >= umbralModelo) return 'alto'
   if (probabilidad >= resultados.umbralMedio) return 'medio'
   return 'bajo'
 }
@@ -119,7 +171,7 @@ export function nivel(probabilidad: number): Nivel {
 export const umbralMedio = resultados.umbralMedio
 
 export function esSequia(p: Prediccion | undefined): boolean {
-  return !!p && p.probabilidad >= resultados.umbral
+  return !!p && p.probabilidad >= modeloActivo().umbral
 }
 
 // ── Serie histórica por estación: SPI-3 del mes y lo que el modelo predijo para ese mes ──
