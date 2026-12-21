@@ -174,7 +174,7 @@ services:
 
   varnish:
     profiles: ["varnish"]
-    image: varnish:7.6@sha256:85580f7b7a622bdb652357242337cd5268be7779356dc04658179d60649b5ebf
+    image: varnish:8.0@sha256:d5cb7840d6dcff465031e52276f2113675cc8edbea1cc8d7e6f8e6cfd0f522a3
     volumes:
       - ./docker/varnish/default.vcl:/etc/varnish/default.vcl:ro
     ports:
